@@ -171,6 +171,7 @@ export function useCreateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["budget"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account-history"] });
       queryClient.invalidateQueries({ queryKey: ["cashflow"] });
       queryClient.invalidateQueries({ queryKey: ["settle"] });
     },
@@ -205,6 +206,7 @@ export function useCreateTransfer() {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["budget"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account-history"] });
       queryClient.invalidateQueries({ queryKey: ["cashflow"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Błąd transferu"),
@@ -231,6 +233,7 @@ export function useUpdateTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transaction-detail"] });
       queryClient.invalidateQueries({ queryKey: ["budget"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account-history"] });
       queryClient.invalidateQueries({ queryKey: ["cashflow"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Błąd zapisu"),
@@ -277,6 +280,7 @@ export function useDeleteTransaction() {
       queryClient.invalidateQueries({ queryKey: ["transaction-detail"] });
       queryClient.invalidateQueries({ queryKey: ["budget"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account-history"] });
       queryClient.invalidateQueries({ queryKey: ["cashflow"] });
     },
   });
@@ -301,6 +305,9 @@ export function useApplyCategoryMap() {
           .in("id", ids);
         if (error) throw error;
       }
+      // Zapis poszedł obok API — unieważnij serwerowy cache budżetu,
+      // inaczej /api/budget serwuje stare koperty przez TTL.
+      await fetch("/api/budget/invalidate", { method: "POST" }).catch(() => undefined);
       return updates.length;
     },
     onSuccess: (count) => {
@@ -389,6 +396,8 @@ export function useBulkUpdateCategory() {
         .update({ category_id: categoryId })
         .in("id", ids);
       if (error) throw error;
+      // Zapis poszedł obok API — unieważnij serwerowy cache budżetu.
+      await fetch("/api/budget/invalidate", { method: "POST" }).catch(() => undefined);
     },
     onSuccess: () => {
       toast.success("Kategorie zaktualizowane");

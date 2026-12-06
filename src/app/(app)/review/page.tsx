@@ -34,7 +34,7 @@ import { Treemap, ResponsiveContainer, Tooltip } from "recharts";
 
 export default function ReviewPage() {
   const { year, month } = getCurrentYearMonth();
-  const { data: budget } = useBudget(year, month);
+  const { data: budget, isLoading: budgetLoading } = useBudget(year, month);
   const { data: overview } = useCashflowOverview(60, "week");
   const { data: familyData } = useFamily();
   const supabase = createClient();
@@ -140,6 +140,17 @@ export default function ReviewPage() {
     localStorage.setItem(storageKey, JSON.stringify(next));
   };
 
+  if (budgetLoading || !familyData) {
+    return (
+      <div className="space-y-4" role="status" aria-busy="true">
+        <h1 className="text-2xl font-bold">Przegląd</h1>
+        <div className="h-24 animate-pulse rounded-lg border bg-muted/40" />
+        <div className="h-48 animate-pulse rounded-lg border bg-muted/40" />
+        <div className="h-48 animate-pulse rounded-lg border bg-muted/40" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div>
@@ -239,7 +250,7 @@ export default function ReviewPage() {
               <Input type="number" min="0" step="50" value={extra} onChange={(e) => setExtra(e.target.value)} />
             </div>
             <p className="text-sm">
-              Z extra {formatCurrency(extraNum)}:{" "}
+              Z dodatkową wpłatą {formatCurrency(extraNum)}:{" "}
               {whatIf.boostedMonths == null
                 ? "nadal brak tempa"
                 : `${whatIf.boostedMonths} mies. (szybciej o ${whatIf.savedMonths})`}

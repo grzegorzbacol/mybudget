@@ -87,6 +87,23 @@ export async function deleteFamilyTransaction(
   }
 
   if (transferId) {
+    // Posprzątaj podziały obu nóg transferu, żeby nie zostawały osierocone wiersze.
+    const legs = (await db
+      .from("transactions")
+      .select("id")
+      .eq("transfer_id", transferId)
+      .eq("family_id", familyId)) as SelectManyResult;
+    const legIds = (legs.data ?? []).flatMap((row) => (row.id ? [row.id] : []));
+    if (legIds.length > 0) {
+      await ignoreMissingTable(
+        db.from("transaction_category_splits").delete().in("transaction_id", legIds) as PromiseLike<{
+          error: QueryError;
+        }>
+      );
+      await ignoreMissingTable(
+        db.from("expense_splits").delete().in("transaction_id", legIds) as PromiseLike<{ error: QueryError }>
+      );
+    }
     const deleted = (await db
       .from("transactions")
       .delete()

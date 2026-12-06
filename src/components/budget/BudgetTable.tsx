@@ -15,7 +15,7 @@ import { CategoryEmojiPicker } from "@/components/envelopes/CategoryEmojiPicker"
 import { CategoryIcon } from "@/components/envelopes/CategoryIcon";
 import { EnvelopeGroupPicker } from "@/components/envelopes/EnvelopeGroupPicker";
 import { useAllocateMany, useBudget } from "@/hooks/use-budget";
-import { formatCurrency, getMonthLabel } from "@/lib/format";
+import { formatCurrency, formatTransactionCount, getMonthLabel } from "@/lib/format";
 import {
   checkBudgetMonthAccounts,
   CREDIT_PAYMENT_GROUP,
@@ -237,8 +237,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
             href={uncategorizedQueueHref(year, month)}
             className="mt-3 block rounded-md border border-amber-500/40 bg-background px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
           >
-            {data?.uncategorizedCount}{" "}
-            {data?.uncategorizedCount === 1 ? "transakcja bez kategorii" : "transakcji bez kategorii"} — przypisz koperty.
+            {formatTransactionCount(data?.uncategorizedCount ?? 0)} bez kategorii — przypisz koperty.
           </a>
         )}
         {gapPlan.length > 0 && readyToAssign > 0 && (

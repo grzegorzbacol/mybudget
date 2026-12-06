@@ -36,7 +36,7 @@ import {
 import { useFamily } from "@/hooks/use-family";
 import { useAllocateBudget, useBudget, useMoveMoney } from "@/hooks/use-budget";
 import { createClient } from "@/lib/supabase/client";
-import { formatCurrency, getCurrentYearMonth, getMonthLabel } from "@/lib/format";
+import { formatCurrency, formatGoalsBehind, getCurrentYearMonth, getMonthLabel } from "@/lib/format";
 import {
   contributionHistory,
   contributionThisMonth,
@@ -112,15 +112,16 @@ export default function SavingsPage() {
   const [priority, setPriority] = useState("1");
   const [whatIfExtra, setWhatIfExtra] = useState("200");
 
-  const { data: goals } = useQuery({
+  const { data: goals, isLoading: goalsLoading, isError: goalsError } = useQuery({
     queryKey: ["goals", familyData?.family.id],
     enabled: !!familyData?.family.id,
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("goals")
         .select("*, category:budget_categories(*)")
         .eq("family_id", familyData!.family.id);
-      return data as Goal[];
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Goal[];
     },
   });
 
@@ -231,6 +232,7 @@ export default function SavingsPage() {
       toast.success("Usunięto cel");
       queryClient.invalidateQueries({ queryKey: ["goals"] });
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Nie udało się usunąć celu"),
   });
 
   const totalSaved = useMemo(
@@ -344,9 +346,40 @@ export default function SavingsPage() {
     setContributeFor(null);
   };
 
+  if (goalsLoading || !familyData) {
+    return (
+      <div className="space-y-4" role="status" aria-busy="true">
+        <h1 className="text-2xl font-bold">Oszczędności</h1>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-lg border bg-muted/40" />
+          ))}
+        </div>
+        <div className="h-48 animate-pulse rounded-lg border bg-muted/40" />
+      </div>
+    );
+  }
+
+  if (goalsError) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-2xl font-bold">Oszczędności</h1>
+        <div className="rounded-lg border border-destructive/40 p-4 text-sm">
+          Nie udało się wczytać celów oszczędnościowych.{" "}
+          <button
+            className="font-medium underline"
+            onClick={() => queryClient.invalidateQueries({ queryKey: ["goals"] })}
+          >
+            Spróbuj ponownie
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold">Oszczędności</h1>
           <p className="text-sm text-muted-foreground">
@@ -393,7 +426,7 @@ export default function SavingsPage() {
           <CardContent>
             <p className="text-2xl font-bold">{formatCurrency(budget?.readyToAssign ?? 0)}</p>
             {behindCount > 0 ? (
-              <p className="text-xs text-amber-600">{behindCount} cele zalegają z wpłatą</p>
+              <p className="text-xs text-amber-600">{formatGoalsBehind(behindCount)} z wpłatą</p>
             ) : (
               <p className="text-xs text-muted-foreground">Cele na bieżąco</p>
             )}
@@ -500,7 +533,7 @@ export default function SavingsPage() {
               />
             </div>
             <p className="text-sm">
-              Z extra {formatCurrency(extraNum)}:{" "}
+              Z dodatkową wpłatą {formatCurrency(extraNum)}:{" "}
               {whatIf.boostedMonths == null
                 ? "nadal brak tempa"
                 : `${whatIf.boostedMonths} mies. (szybciej o ${whatIf.savedMonths})`}
@@ -620,7 +653,11 @@ export default function SavingsPage() {
                     size="icon"
                     variant="ghost"
                     aria-label="Usuń cel"
-                    onClick={() => deleteGoal.mutate(goal.id)}
+                    onClick={() => {
+                      if (window.confirm(`Usunąć cel „${goal.name}”? Tego nie można cofnąć.`)) {
+                        deleteGoal.mutate(goal.id);
+                      }
+                    }}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>

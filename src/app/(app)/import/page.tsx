@@ -84,7 +84,7 @@ export default function ImportPage() {
           <p>
             {typeof ais?.message === "string"
               ? ais.message
-              : "Wymaga zgody banku i kluczy agregatora. Punkt rozszerzenia: GET/POST /api/bank/sync (501)."}
+              : "Wymaga zgody banku i kluczy agregatora — ta wersja jeszcze tego nie obsługuje. Skorzystaj z importu CSV/OFX powyżej."}
           </p>
           <ul className="list-disc pl-4">
             {BANK_AIS_PROVIDERS.map((provider) => (

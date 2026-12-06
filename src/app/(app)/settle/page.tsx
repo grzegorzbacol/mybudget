@@ -7,7 +7,7 @@ import { Copy, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDateShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useFamily, useFamilyMembers } from "@/hooks/use-family";
@@ -42,7 +42,7 @@ export default function SettlePage() {
     if (familyData?.family.invite_code) setInviteCode(familyData.family.invite_code);
   }, [familyData?.family.invite_code]);
 
-  const { data, isLoading } = useQuery<SettleData>({
+  const { data, isLoading, isError, refetch } = useQuery<SettleData>({
     queryKey: ["settle"],
     queryFn: async () => {
       const res = await fetch("/api/settle");
@@ -132,7 +132,12 @@ export default function SettlePage() {
               <p className="text-sm font-medium">Zaproś do gospodarstwa</p>
               <div className="flex gap-2">
                 <Input value={inviteCode} readOnly placeholder="Kod" />
-                <Button variant="outline" size="icon" onClick={() => inviteCode && copy(inviteCode, "Kod skopiowany")}>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => inviteCode && copy(inviteCode, "Kod skopiowany")}
+                  aria-label="Skopiuj kod zaproszenia"
+                >
                   <Copy className="h-4 w-4" />
                 </Button>
               </div>
@@ -150,6 +155,15 @@ export default function SettlePage() {
       </Card>
 
       {isLoading && <p className="text-muted-foreground">Ładowanie rozliczeń...</p>}
+
+      {isError && !data && (
+        <div className="rounded-lg border border-destructive/40 p-4 text-sm">
+          Nie udało się wczytać rozliczeń.{" "}
+          <button className="font-medium underline" onClick={() => refetch()}>
+            Spróbuj ponownie
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         {(data?.balances ?? []).map((row) => (
@@ -205,7 +219,7 @@ export default function SettlePage() {
             {data!.settlements!.slice(0, 8).map((row) => (
               <div key={row.id} className="flex justify-between rounded border px-3 py-2">
                 <span>
-                  {row.date} · {row.memo}
+                  {formatDateShort(row.date)} · {row.memo}
                 </span>
                 <span className="font-medium">{formatCurrency(Number(row.amount))}</span>
               </div>

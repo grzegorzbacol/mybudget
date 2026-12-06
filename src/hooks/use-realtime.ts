@@ -29,6 +29,7 @@ export function useRealtimeSync() {
           queryClient.invalidateQueries({ queryKey: ["transactions"] });
           queryClient.invalidateQueries({ queryKey: ["budget"] });
           queryClient.invalidateQueries({ queryKey: ["accounts"] });
+          queryClient.invalidateQueries({ queryKey: ["account-history"] });
         }
       )
       .subscribe();

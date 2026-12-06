@@ -198,6 +198,7 @@ export default function PaymentsPage() {
       queryClient.invalidateQueries({ queryKey: ["payments"] });
       queryClient.invalidateQueries({ queryKey: ["cashflow"] });
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Nie udało się usunąć"),
   });
 
   const items = data?.items ?? [];
@@ -451,7 +452,16 @@ export default function PaymentsPage() {
                 <Button size="icon" variant="ghost" onClick={() => openEdit(rule)} aria-label="Edytuj">
                   <Pencil className="h-4 w-4" />
                 </Button>
-                <Button size="icon" variant="ghost" onClick={() => removeRule.mutate(rule.id)} aria-label="Usuń">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={() => {
+                    if (window.confirm(`Usunąć płatność „${rule.payee}”? Tego nie można cofnąć.`)) {
+                      removeRule.mutate(rule.id);
+                    }
+                  }}
+                  aria-label="Usuń"
+                >
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
@@ -643,7 +653,7 @@ function SummaryCard({
       <CardContent>
         <p className="text-xl font-bold">{formatCurrency(amount)}</p>
         <p className="text-xs text-muted-foreground">
-          {count} {count === 1 ? "płatność" : count >= 2 && count <= 4 ? "płatności" : "płatności"}
+          {count} {count === 1 ? "płatność" : "płatności"}
         </p>
       </CardContent>
     </Card>

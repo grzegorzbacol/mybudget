@@ -40,11 +40,16 @@ export default function WealthPage() {
   const [editAccount, setEditAccount] = useState<Account | null>(null);
   const [newValue, setNewValue] = useState("");
 
-  const { data: accounts } = useQuery({
+  const {
+    data: accounts,
+    isLoading: accountsLoading,
+    isError: accountsError,
+  } = useQuery({
     queryKey: ["accounts", familyData?.family.id],
     enabled: !!familyData?.family.id,
     queryFn: async () => {
-      const { data } = await supabase.from("accounts").select("*").eq("family_id", familyData!.family.id);
+      const { data, error } = await supabase.from("accounts").select("*").eq("family_id", familyData!.family.id);
+      if (error) throw new Error(error.message);
       return (data ?? []) as Account[];
     },
   });
@@ -86,7 +91,7 @@ export default function WealthPage() {
         account_id: account.id,
         amount: diff,
         payee: "Aktualizacja wartości",
-        memo: "Wealth adjustment",
+        memo: "Korekta wartości majątku",
         date: todayIso(),
         source: "manual",
         cleared: true,
@@ -163,9 +168,40 @@ export default function WealthPage() {
     );
   };
 
+  if (accountsLoading || !familyData) {
+    return (
+      <div className="space-y-4" role="status" aria-busy="true">
+        <h1 className="text-2xl font-bold">Majątek</h1>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-lg border bg-muted/40" />
+          ))}
+        </div>
+        <div className="h-56 animate-pulse rounded-lg border bg-muted/40" />
+      </div>
+    );
+  }
+
+  if (accountsError) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-2xl font-bold">Majątek</h1>
+        <div className="rounded-lg border border-destructive/40 p-4 text-sm">
+          Nie udało się wczytać kont.{" "}
+          <button
+            className="font-medium underline"
+            onClick={() => queryClient.invalidateQueries({ queryKey: ["accounts"] })}
+          >
+            Spróbuj ponownie
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold">Majątek</h1>
           <p className="text-sm text-muted-foreground">

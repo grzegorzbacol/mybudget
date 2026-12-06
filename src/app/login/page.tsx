@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { safeInternalPath } from "@/lib/paths";
+import { translateAuthError } from "@/lib/auth-errors";
 
 function LoginForm() {
   const [email, setEmail] = useState("");
@@ -27,7 +28,7 @@ function LoginForm() {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
 
     if (error) {
-      toast.error(error.message);
+      toast.error(translateAuthError(error.message));
       setLoading(false);
       return;
     }
@@ -49,7 +50,7 @@ function LoginForm() {
       },
     });
 
-    if (error) toast.error(error.message);
+    if (error) toast.error(translateAuthError(error.message));
     else toast.success("Link logowania wysłany na email");
   };
 
@@ -88,7 +89,7 @@ function LoginForm() {
               Zaloguj się
             </Button>
             <Button type="button" variant="outline" className="w-full" onClick={handleMagicLink}>
-              Wyślij magic link
+              Wyślij link logowania
             </Button>
           </form>
           <p className="mt-4 text-center text-sm text-muted-foreground">

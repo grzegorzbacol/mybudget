@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { useFamily } from "@/hooks/use-family";
 import { useBudget } from "@/hooks/use-budget";
 import { createClient } from "@/lib/supabase/client";
-import { formatCurrency, getCurrentYearMonth } from "@/lib/format";
+import { formatCurrency, formatGoalsBehind, getCurrentYearMonth } from "@/lib/format";
 import { contributionThisMonth, goalPercent, isBehindSchedule, suggestedForGoal } from "@/lib/savings";
 import { envelopeRowsFromBudget } from "@/lib/budget";
 import type { BudgetMonthData, Goal } from "@/lib/types";
@@ -66,7 +66,7 @@ export function SavingsStrip({ budget }: { budget?: BudgetMonthData | null }) {
         </div>
         {behind > 0 && (
           <p className="text-sm text-amber-600">
-            {behind} {behind === 1 ? "cel zalega" : "cele zalegają"}
+            {formatGoalsBehind(behind)}
           </p>
         )}
         <Link href="/savings" className="text-sm text-primary hover:underline">

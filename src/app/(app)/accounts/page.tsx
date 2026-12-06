@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/select";
 import { useFamily } from "@/hooks/use-family";
 import { createClient } from "@/lib/supabase/client";
-import { formatCurrency, getCurrentYearMonth, todayIso } from "@/lib/format";
+import { formatCurrency, formatTransactionCount, getCurrentYearMonth, todayIso } from "@/lib/format";
 import { accountFlowsFromTransactions, accountsAsOfMonth } from "@/lib/account-balances";
 import { checkBudgetMonthAccounts, isOnBudget } from "@/lib/budget";
 import { accountsWithCreditTruth, CREDIT_OVERPAY_MESSAGE, creditLedgerWouldGoPositive } from "@/lib/credit-cards";
@@ -62,16 +62,17 @@ export default function AccountsPage() {
   const [editType, setEditType] = useState<string>("checking");
   const [editOnBudget, setEditOnBudget] = useState(true);
 
-  const { data: accounts } = useQuery({
+  const { data: accounts, isLoading: accountsLoading } = useQuery({
     queryKey: ["accounts", familyData?.family.id],
     enabled: !!familyData?.family.id,
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("accounts")
         .select("*")
         .eq("family_id", familyData!.family.id)
         .order("created_at");
-      return data as Account[];
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Account[];
     },
   });
 
@@ -184,7 +185,7 @@ export default function AccountsPage() {
         account_id: account.id,
         amount: diff,
         payee: "Korekta salda",
-        memo: "Reconciliation",
+        memo: "Uzgodnienie salda",
         date: todayIso(),
         source: "manual",
         cleared: true,
@@ -420,6 +421,22 @@ export default function AccountsPage() {
 
       <div className="space-y-2">
         <h2 className="text-sm font-semibold text-muted-foreground">Konta w budżecie</h2>
+        {accountsLoading && (
+          <div className="space-y-2" role="status" aria-busy="true">
+            {[0, 1].map((i) => (
+              <div key={i} className="h-16 animate-pulse rounded-lg border bg-muted/40" />
+            ))}
+          </div>
+        )}
+        {!accountsLoading && (accounts?.length ?? 0) === 0 && (
+          <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            Nie masz jeszcze żadnych kont. Dodaj pierwsze konto powyżej albo przejdź przez{" "}
+            <Link href="/setup" className="font-medium underline">
+              kreator startu
+            </Link>
+            .
+          </div>
+        )}
         {onBudgetAccounts.map(renderAccount)}
         {trackingAccounts.length > 0 && (
           <>
@@ -612,9 +629,9 @@ export default function AccountsPage() {
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              {deleteIsQa ? "To wygląda na leftover konto testowe QA. " : ""}
+              {deleteIsQa ? "To wygląda na pozostałość po koncie testowym. " : ""}
               {deleteRelatedCount > 0
-                ? `W rejestrze jest ${deleteRelatedCount} ${deleteRelatedCount === 1 ? "transakcja" : "transakcji"} tego konta. Usunięcie skasuje te transakcje, pary transferów i zaplanowane płatności.`
+                ? `W rejestrze: ${formatTransactionCount(deleteRelatedCount)} tego konta. Usunięcie skasuje te transakcje, pary transferów i zaplanowane płatności.`
                 : "Jeśli konto ma transakcje albo zaplanowane płatności, zostaną skasowane razem z nim (w tym pary transferów)."}{" "}
               Tej operacji nie da się cofnąć.
             </p>

@@ -29,7 +29,7 @@ import {
 } from "@/hooks/use-transactions";
 import { isTransferTx } from "@/lib/budget";
 import { suggestedUpdatesForUncategorized } from "@/lib/categorize";
-import { formatCurrency, formatTransactionDeleteCount } from "@/lib/format";
+import { formatCurrency, formatDateShort, formatTransactionDeleteCount } from "@/lib/format";
 import { displayPayee } from "@/lib/display-payee";
 import {
   accountActivitySummary,
@@ -415,7 +415,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {item.date}
+                      {formatDateShort(item.date)}
                       {item.kind === "income"
                         ? " · Do rozdzielenia"
                         : item.kind === "transfer"
@@ -528,7 +528,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {t.date}
+                  {formatDateShort(t.date)}
                   {transfer
                     ? ` · Transfer · ${direction}`
                     : ` · ${transactionRegisterHint(t)}`}

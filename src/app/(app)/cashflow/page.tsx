@@ -21,7 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency, getCurrentYearMonth, todayIso } from "@/lib/format";
+import { formatCurrency, formatDate, formatDateShort, getCurrentYearMonth, todayIso } from "@/lib/format";
+import { polishPaymentsWarning } from "@/lib/payments-http";
 import { cn } from "@/lib/utils";
 import { isExpenseCategory, planFillEnvelopeGaps } from "@/lib/budget";
 import type { ScheduledTransaction } from "@/lib/types";
@@ -207,6 +208,7 @@ export default function CashflowPage() {
       queryClient.invalidateQueries({ queryKey: ["cashflow"] });
       toast.success("Usunięto plan");
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Nie udało się usunąć"),
   });
 
   const cashflow = data?.cashflow;
@@ -273,7 +275,7 @@ export default function CashflowPage() {
                 <p className="text-muted-foreground">Brak zaplanowanego przychodu w horyzoncie — dodaj wynagrodzenie.</p>
               )}
               {data.supervision.lowBalance && (
-                <p className="text-amber-700">
+                <p className="text-amber-700 dark:text-amber-300">
                   Niskie saldo: konta w budżecie nie pokrywają zaplanowanych wydatków do wypłaty.
                 </p>
               )}
@@ -301,7 +303,8 @@ export default function CashflowPage() {
         <Card>
           <CardContent className="py-8 text-center text-sm">
             <p className="text-muted-foreground">
-              {error instanceof Error ? error.message : "Nie udało się wczytać przepływów."}
+              {(error instanceof Error && polishPaymentsWarning(error.message)) ||
+                "Nie udało się wczytać przepływów. Spróbuj ponownie za chwilę."}
             </p>
             <Button className="mt-4" size="sm" variant="outline" disabled={isFetching} onClick={() => refetch()}>
               {isFetching ? "Wczytywanie…" : "Spróbuj ponownie"}
@@ -312,7 +315,7 @@ export default function CashflowPage() {
 
       {data?.warning && (
         <Card className="border-amber-500/40">
-          <CardContent className="py-3 text-sm text-amber-800">
+          <CardContent className="py-3 text-sm text-amber-800 dark:text-amber-200">
             {data.warning}
           </CardContent>
         </Card>
@@ -497,7 +500,7 @@ export default function CashflowPage() {
                   <div className="min-w-0">
                     <p className="truncate font-medium">{item.payee}</p>
                     <p className="text-xs text-muted-foreground">
-                      {item.date}
+                      {formatDateShort(item.date)}
                       {item.categoryName ? ` · ${item.categoryName}` : item.kind === "income" ? " · Do rozdzielenia" : ""}
                       {item.accountName ? ` · ${item.accountName}` : ""}
                     </p>
@@ -542,8 +545,8 @@ export default function CashflowPage() {
                   <div className="min-w-0">
                     <p className="truncate font-medium">{rule.payee}</p>
                     <p className="text-xs text-muted-foreground">
-                      {FREQ_LABEL[rule.frequency]} · następna {rule.next_date}
-                      {rule.end_date ? ` · do ${rule.end_date}` : ""} · {formatCurrency(Number(rule.amount))}
+                      {FREQ_LABEL[rule.frequency]} · następna {formatDateShort(rule.next_date)}
+                      {rule.end_date ? ` · do ${formatDate(rule.end_date)}` : ""} · {formatCurrency(Number(rule.amount))}
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-1">
@@ -553,7 +556,16 @@ export default function CashflowPage() {
                     <Button size="icon" variant="ghost" onClick={() => openEdit(rule)} aria-label="Edytuj">
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button size="icon" variant="ghost" onClick={() => removeScheduled.mutate(rule.id)} aria-label="Usuń">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => {
+                        if (window.confirm(`Usunąć plan „${rule.payee}”? Tego nie można cofnąć.`)) {
+                          removeScheduled.mutate(rule.id);
+                        }
+                      }}
+                      aria-label="Usuń"
+                    >
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>

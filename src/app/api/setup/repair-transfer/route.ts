@@ -16,7 +16,7 @@ async function authorized(request: Request): Promise<boolean> {
   const auth = request.headers.get("authorization");
   if (secret && auth === `Bearer ${secret}`) return true;
   const ctx = await getAuthContext();
-  return !("error" in ctx);
+  return !("error" in ctx) && ["owner", "admin"].includes(ctx.role);
 }
 
 /**

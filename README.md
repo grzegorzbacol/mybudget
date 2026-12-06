@@ -90,6 +90,12 @@ Dane przykładowe (tylko pusty budżet): Ustawienia → **Wczytaj dane przykład
 
 ## Funkcje
 
+- **Lidl Plus (e-paragony, eksperymentalne)** — Ustawienia → „Lidl Plus”: wklej refresh token
+  (wygenerowany raz przez `pip install "lidl-plus[auth]"` + `lidl-plus auth`), wybierz konto,
+  potem „Pobierz nowe paragony”. Każdy paragon = jeden wydatek z listą zakupów w notatce,
+  deduplikowany po id paragonu; kategoria podpowiadana z historii payee „Lidl”.
+  Uwaga: nieoficjalne API aplikacji Lidl Plus — token rotuje przy każdej synchronizacji
+  (zapisujemy nowy automatycznie) i integracja może przestać działać po zmianach u Lidla.
 - **Budżet miesięczny** — koperty, Do rozdzielenia, przydział, **Zasil braki**, przenoszenie środków, zaległości
 - **Transakcje** — wydatek, przychód (→ Do rozdzielenia), transfer między kontami, flaga uzgodnienia (C/U), podział równo lub własnymi kwotami
 - **Przepływy (cashflow)** — wpływy vs wydatki tydzień/miesiąc (plan vs fakt), kalendarz rachunków, czy plan jest zasilony, prognoza „kiedy ciasno”, tempo wydatków, horyzont 30/60/90 dni

@@ -6,6 +6,8 @@ import { RECEIPTS_BUCKET, receiptObjectPath, sniffReceiptImage } from "@/lib/rec
 export const dynamic = "force-dynamic";
 export const maxDuration = 90;
 
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+
 export async function POST(request: Request) {
   const ctx = await getAuthContext();
   if ("error" in ctx) {
@@ -17,6 +19,9 @@ export async function POST(request: Request) {
 
   if (!file) {
     return NextResponse.json({ error: "Brak pliku" }, { status: 400 });
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return NextResponse.json({ error: "Plik jest za duży (maks. 8 MB)" }, { status: 400 });
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());

@@ -9,6 +9,7 @@ import {
   transferPairs,
 } from "./credit-cards";
 import { accountFlowsFromTransactions, isOnOrBeforeMonthDate } from "./account-balances";
+import { getCurrentYearMonth } from "./format";
 import { isBalanceAdjustmentTx, isOpeningBalanceTx } from "./opening-balance";
 import { isPlausibleBudgetYearMonth, isValidYearMonth, money, monthIndex, parseMonthKey, parseYearMonthFromDate } from "./money";
 import type {
@@ -1105,11 +1106,12 @@ export function suggestMonthlyContribution(
   targetDate: string | null
 ): number {
   if (!targetDate) return 0;
-  const now = new Date();
+  // Granice miesiąca liczymy w Europe/Warsaw, jak wszędzie w budżecie.
+  const { year, month } = getCurrentYearMonth();
   const target = new Date(targetDate);
   const monthsLeft = Math.max(
     1,
-    (target.getFullYear() - now.getFullYear()) * 12 + (target.getMonth() - now.getMonth())
+    (target.getFullYear() - year) * 12 + (target.getMonth() + 1 - month)
   );
   const remaining = Math.max(0, targetAmount - currentAvailable);
   return Math.ceil(remaining / monthsLeft);

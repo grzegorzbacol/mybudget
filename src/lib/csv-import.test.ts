@@ -96,6 +96,16 @@ describe("bank CSV import", () => {
     ]);
   });
 
+  it("parses thousands separators without shrinking amounts", () => {
+    const csv = `date;payee;amount
+2026-09-08;Czynsz;-1 234,56
+2026-09-08;Pensja;12.345,67
+2026-09-09;Przelew;1,234.56
+2026-09-09;Kawa;-4.99
+`;
+    expect(parseBankCsv(csv).map((row) => row.amount)).toEqual([-1234.56, 12345.67, 1234.56, -4.99]);
+  });
+
   it("still reads PKO and ING exports", () => {
     const pko = `Data operacji;Data waluty;Typ transakcji;Kwota;Waluta;Opis transakcji
 08.09.2026;08.09.2026;Zakup;-32,40;PLN;Biedronka

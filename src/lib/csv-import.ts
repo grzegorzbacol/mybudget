@@ -12,11 +12,21 @@ export interface CsvRow {
 type BankFormat = "pko" | "ing" | "mbank" | "generic";
 
 function parseAmount(value: string): number {
-  const cleaned = value
+  let cleaned = value
     .replace(/"/g, "")
     .replace(/\s/g, "")
-    .replace(/PLN|EUR|USD|GBP|zł/gi, "")
-    .replace(",", ".");
+    .replace(/PLN|EUR|USD|GBP|zł/gi, "");
+  // Separator dziesiętny = ostatni z „,"/„."; wcześniejsze znaki to separatory tysięcy.
+  if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")) {
+    cleaned = cleaned.replace(/\./g, "");
+    const idx = cleaned.lastIndexOf(",");
+    cleaned = cleaned.slice(0, idx).replace(/,/g, "") + "." + cleaned.slice(idx + 1);
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // Same kropki w grupach po 3 cyfry („1.500") to tysiące, nie ułamek.
+    cleaned = cleaned.replace(/\./g, "");
+  } else {
+    cleaned = cleaned.replace(/,/g, "");
+  }
   return parseFloat(cleaned) || 0;
 }
 

@@ -10,7 +10,7 @@ import {
 import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from "@/lib/supabase/config";
 import { safeInternalPath } from "@/lib/paths";
 
-const publicRoutes = ["/login", "/register", "/auth/callback", "/api/setup"];
+const publicRoutes = ["/login", "/register", "/auth/callback"];
 
 function redirectTo(request: NextRequest, pathname: string, next?: string) {
   const url = request.nextUrl.clone();

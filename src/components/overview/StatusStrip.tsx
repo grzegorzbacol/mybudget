@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCashflowOverview } from "@/hooks/use-cashflow";
 import type { CashflowOverview } from "@/lib/types";
@@ -46,7 +46,7 @@ export function StatusStrip({
   if (data.degraded) {
     return (
       <Card className="border-amber-500/40">
-        <CardContent className="py-3 text-sm text-amber-800">
+        <CardContent className="py-3 text-sm text-amber-800 dark:text-amber-200">
           {data.warning || "Przepływy nie zdążyły się policzyć — nie pokazuję zer zamiast sald gospodarstwa."}
         </CardContent>
       </Card>
@@ -104,7 +104,7 @@ export function StatusStrip({
           <CardTitle className="text-sm text-muted-foreground">Kiedy ciasno?</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-xl font-bold">{supervision.tightOn ? supervision.tightOn : "W horyzoncie OK"}</p>
+          <p className="text-xl font-bold">{supervision.tightOn ? formatDate(supervision.tightOn) : "W horyzoncie OK"}</p>
           <p className="text-xs text-muted-foreground">
             {supervision.tightOn
               ? `Saldo w budżecie spadłoby poniżej zera przy: ${supervision.tightPayee}`

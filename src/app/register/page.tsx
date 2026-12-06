@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { safeInternalPath } from "@/lib/paths";
+import { translateAuthError } from "@/lib/auth-errors";
 
 function RegisterForm() {
   const [email, setEmail] = useState("");
@@ -35,7 +36,7 @@ function RegisterForm() {
     });
 
     if (error) {
-      toast.error(error.message);
+      toast.error(translateAuthError(error.message));
       setLoading(false);
       return;
     }

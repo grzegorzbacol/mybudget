@@ -15,6 +15,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import Link from "next/link";
 import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton";
 import { EnvelopesSettings } from "@/components/settings/EnvelopesSettings";
+import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
 
 export default function SettingsPage() {
   const { data: familyData } = useFamily();
@@ -106,7 +107,7 @@ export default function SettingsPage() {
               <Label>Kod zaproszenia</Label>
               <div className="mt-1 flex gap-2">
                 <Input value={inviteCode} readOnly />
-                <Button variant="outline" size="icon" onClick={copyCode}>
+                <Button variant="outline" size="icon" onClick={copyCode} aria-label="Skopiuj kod zaproszenia">
                   <Copy className="h-4 w-4" />
                 </Button>
               </div>
@@ -165,6 +166,8 @@ export default function SettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      <LidlIntegrationSettings />
 
       <Card>
         <CardHeader>

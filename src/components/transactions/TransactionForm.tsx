@@ -480,7 +480,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
 
           {(!accounts || accounts.length === 0) && (
             <div className="space-y-2 rounded-md border border-amber-500/40 px-3 py-2">
-              <p className="text-sm text-amber-800">
+              <p className="text-sm text-amber-800 dark:text-amber-200">
                 Nie masz jeszcze konta — bez niego nie da się dodać wydatku.
               </p>
               <Button
