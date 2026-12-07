@@ -316,7 +316,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
           <p className="font-medium">
             Zmiana na koncie:{" "}
-            <span className={cn(accountSummary.net < 0 ? "text-red-500" : "text-green-600")}>
+            <span className={cn(accountSummary.net < 0 ? "text-destructive" : "text-success")}>
               {formatCurrency(accountSummary.net)}
             </span>
           </p>
@@ -331,7 +331,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         <div className="rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-sm">
           <p className="font-medium">
             {allMonths ? "Plan na 90 dni" : "Plan w tym miesiącu"}: przychody{" "}
-            <span className="text-green-600">{formatCurrency(planSummary.income)}</span>
+            <span className="text-success">{formatCurrency(planSummary.income)}</span>
             {" · "}
             wydatki {formatCurrency(planSummary.expense)}
           </p>
@@ -431,10 +431,10 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                     className={cn(
                       "shrink-0 font-semibold",
                       item.kind === "income" || amount > 0
-                        ? "text-green-600"
+                        ? "text-success"
                         : item.kind === "transfer"
                           ? "text-muted-foreground"
-                          : "text-red-500"
+                          : "text-destructive"
                     )}
                   >
                     {formatCurrency(amount)}
@@ -503,7 +503,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
               className={cn(
                 "my-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold",
                 t.cleared
-                  ? "border-green-600 bg-green-600 text-white"
+                  ? "border-success bg-success text-success-foreground"
                   : "border-muted-foreground/40 text-muted-foreground"
               )}
             >

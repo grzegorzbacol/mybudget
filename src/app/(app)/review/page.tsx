@@ -180,7 +180,7 @@ export default function ReviewPage() {
                   aria-label={item.label}
                 >
                   {done ? (
-                    <CheckCircle2 className="h-5 w-5 text-green-600" />
+                    <CheckCircle2 className="h-5 w-5 text-success" />
                   ) : (
                     <Circle className="h-5 w-5 text-muted-foreground" />
                   )}
@@ -211,7 +211,7 @@ export default function ReviewPage() {
             </p>
           </CardContent>
         </Card>
-        <Card className={leak.overspentTotal > 0 || leak.uncategorizedCount > 0 ? "border-amber-500/40" : ""}>
+        <Card className={leak.overspentTotal > 0 || leak.uncategorizedCount > 0 ? "border-warning/40" : ""}>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm text-muted-foreground">Wycieki</CardTitle>
           </CardHeader>
@@ -281,7 +281,7 @@ export default function ReviewPage() {
                     {row.monthsLeft != null ? ` · deadline za ${row.monthsLeft} mies.` : ""}
                   </p>
                 </div>
-                <span className={cn("text-xs font-medium", row.onTrack ? "text-green-600" : "text-amber-600")}>
+                <span className={cn("text-xs font-medium", row.onTrack ? "text-success" : "text-warning")}>
                   {row.onTrack ? "Na bieżąco" : "Zaległość"}
                 </span>
               </div>
@@ -314,7 +314,7 @@ export default function ReviewPage() {
             {leak.overspentEnvelopes.map((row) => (
               <div key={row.id} className="flex justify-between rounded border px-3 py-2">
                 <span>{row.name}</span>
-                <span className="font-medium text-red-500">−{formatCurrency(row.amount)}</span>
+                <span className="font-medium text-destructive">−{formatCurrency(row.amount)}</span>
               </div>
             ))}
           </CardContent>

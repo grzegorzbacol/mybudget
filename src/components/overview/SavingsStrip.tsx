@@ -54,7 +54,7 @@ export function SavingsStrip({ budget }: { budget?: BudgetMonthData | null }) {
   }).length;
 
   return (
-    <Card className={cn(behind > 0 && "border-amber-500/40")}>
+    <Card className={cn(behind > 0 && "border-warning/40")}>
       <CardContent className="flex flex-wrap items-center gap-4 py-4">
         <PiggyBank className="h-5 w-5 text-muted-foreground" />
         <div className="min-w-[140px] flex-1">
@@ -65,7 +65,7 @@ export function SavingsStrip({ budget }: { budget?: BudgetMonthData | null }) {
           <Progress value={percent} className="mt-2 h-1.5" />
         </div>
         {behind > 0 && (
-          <p className="text-sm text-amber-600">
+          <p className="text-sm text-warning">
             {formatGoalsBehind(behind)}
           </p>
         )}

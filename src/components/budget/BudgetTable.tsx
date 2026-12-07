@@ -93,7 +93,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
 
   if (!monthMatches && isError) {
     return (
-      <div className="rounded-lg border border-amber-500/40 bg-background p-6 text-center">
+      <div className="rounded-lg border border-warning/40 bg-background p-6 text-center">
         <p className="font-medium">Nie udało się wczytać budżetu</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {error instanceof Error ? error.message : "Sprawdź połączenie i spróbuj ponownie."}
@@ -153,11 +153,11 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
       <div
         className={cn(
           "sticky top-14 z-20 rounded-lg border p-4 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/90",
-          rtaPositive ? "border-green-500/30 bg-green-500/10" : "border-red-500/30 bg-red-500/10"
+          rtaPositive ? "border-success/30 bg-success/10" : "border-destructive/30 bg-destructive/10"
         )}
       >
         <p className="text-sm text-muted-foreground">Do rozdzielenia</p>
-        <p className={cn("text-2xl font-bold", !rtaPositive && "text-red-500")}>
+        <p className={cn("text-2xl font-bold", !rtaPositive && "text-destructive")}>
           {formatCurrency(readyToAssign)}
         </p>
         <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -191,7 +191,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
           </div>
         )}
         {isError && (
-          <div className="mt-3 rounded-md border border-amber-500/40 bg-background p-3 text-sm">
+          <div className="mt-3 rounded-md border border-warning/40 bg-background p-3 text-sm">
             <p className="font-medium">Nie udało się wczytać kopert</p>
             <p className="mt-1 text-muted-foreground">
               {error instanceof Error ? error.message : "Sprawdź połączenie i spróbuj ponownie."}
@@ -202,7 +202,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
           </div>
         )}
         {rtaWarning && (
-          <p className="mt-3 text-sm text-red-600 dark:text-red-400">{rtaWarning}</p>
+          <p className="mt-3 text-sm text-destructive">{rtaWarning}</p>
         )}
         {accountsBudgetCheck && !accountsBudgetCheck.matches && !isFetching && (
           <AccountsBudgetCheckBanner check={accountsBudgetCheck} compact />
@@ -217,7 +217,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
           .map((card) => (
             <div
               key={card.accountId}
-              className="mt-3 rounded-md border border-amber-500/40 bg-background px-3 py-2 text-sm text-amber-800 dark:text-amber-300"
+              className="mt-3 rounded-md border border-warning/40 bg-background px-3 py-2 text-sm text-warning"
             >
               <p>{creditCardFundingBanner(card)}</p>
               {card.overspent > 0.004 && <p className="mt-1">{creditCardOverspendNote(card)}</p>}
@@ -235,7 +235,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
         {(data?.uncategorizedCount ?? 0) > 0 && (
           <a
             href={uncategorizedQueueHref(year, month)}
-            className="mt-3 block rounded-md border border-amber-500/40 bg-background px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+            className="mt-3 block rounded-md border border-warning/40 bg-background px-3 py-2 text-sm text-warning"
           >
             {formatTransactionCount(data?.uncategorizedCount ?? 0)} bez kategorii — przypisz koperty.
           </a>
@@ -394,16 +394,16 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
                       className={cn(
                         "font-semibold",
                         overBudget
-                          ? "text-red-500"
+                          ? "text-destructive"
                           : row.available > 0
-                            ? "text-green-600 dark:text-green-400"
+                            ? "text-success"
                             : "text-muted-foreground"
                       )}
                     >
                       {formatCurrency(row.available)}
                     </p>
                     {unfunded && (
-                      <p className="text-xs text-amber-600">Brakuje {formatCurrency(row.upcoming - row.available)}</p>
+                      <p className="text-xs text-warning">Brakuje {formatCurrency(row.upcoming - row.available)}</p>
                     )}
                   </button>
                 </div>

@@ -264,7 +264,7 @@ export default function CashflowPage() {
         (data.supervision.threatenedGoals?.length > 0 ||
           data.supervision.lowBalance ||
           (data.supervision.overspentEnvelopes?.length ?? 0) > 0) && (
-          <Card className="border-amber-500/40">
+          <Card className="border-warning/40">
             <CardHeader>
               <CardTitle className="text-base">Alerty przed wypłatą</CardTitle>
             </CardHeader>
@@ -275,17 +275,17 @@ export default function CashflowPage() {
                 <p className="text-muted-foreground">Brak zaplanowanego przychodu w horyzoncie — dodaj wynagrodzenie.</p>
               )}
               {data.supervision.lowBalance && (
-                <p className="text-amber-700 dark:text-amber-300">
+                <p className="text-warning">
                   Niskie saldo: konta w budżecie nie pokrywają zaplanowanych wydatków do wypłaty.
                 </p>
               )}
               {data.supervision.overspentEnvelopes?.map((row) => (
-                <p key={row.id} className="text-red-600">
+                <p key={row.id} className="text-destructive">
                   Koperta na minusie: {row.name} (−{formatCurrency(row.amount)})
                 </p>
               ))}
               {data.supervision.threatenedGoals?.map((row) => (
-                <div key={row.id} className="rounded border border-amber-500/40 px-3 py-2">
+                <div key={row.id} className="rounded border border-warning/40 px-3 py-2">
                   <p className="font-medium">Cel zagrożony: {row.name}</p>
                   <p className="text-xs text-muted-foreground">{row.reason}</p>
                 </div>
@@ -314,8 +314,8 @@ export default function CashflowPage() {
       )}
 
       {data?.warning && (
-        <Card className="border-amber-500/40">
-          <CardContent className="py-3 text-sm text-amber-800 dark:text-amber-200">
+        <Card className="border-warning/40">
+          <CardContent className="py-3 text-sm text-warning">
             {data.warning}
           </CardContent>
         </Card>
@@ -342,7 +342,7 @@ export default function CashflowPage() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm text-muted-foreground">Nadchodzące przychody (plan)</CardTitle>
               </CardHeader>
-              <CardContent className="text-xl font-bold text-green-600">
+              <CardContent className="text-xl font-bold text-success">
                 {formatCurrency(cashflow.incomeUpcoming)}
               </CardContent>
             </Card>
@@ -352,12 +352,12 @@ export default function CashflowPage() {
               </CardHeader>
               <CardContent className="text-xl font-bold">{formatCurrency(cashflow.expenseUpcoming)}</CardContent>
             </Card>
-            <Card className={cashflow.unfundedTotal > 0 ? "border-amber-500/40" : ""}>
+            <Card className={cashflow.unfundedTotal > 0 ? "border-warning/40" : ""}>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm text-muted-foreground">Niezasilone koperty</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <p className={cn("text-xl font-bold", cashflow.unfundedTotal > 0 && "text-amber-600")}>
+                <p className={cn("text-xl font-bold", cashflow.unfundedTotal > 0 && "text-warning")}>
                   {formatCurrency(cashflow.unfundedTotal)}
                 </p>
                 {gapPlan.length > 0 && budget.readyToAssign > 0 && (
@@ -470,12 +470,12 @@ export default function CashflowPage() {
                       </p>
                     </div>
                     {row.funded ? (
-                      <span className="flex items-center gap-1 text-green-600">
+                      <span className="flex items-center gap-1 text-success">
                         <CheckCircle2 className="h-4 w-4" />
                         Zasilone
                       </span>
                     ) : (
-                      <span className="text-amber-600">Brakuje {formatCurrency(row.shortfall)}</span>
+                      <span className="text-warning">Brakuje {formatCurrency(row.shortfall)}</span>
                     )}
                   </div>
                 ))}
@@ -510,7 +510,7 @@ export default function CashflowPage() {
                       className={cn(
                         "font-semibold",
                         item.kind === "income"
-                          ? "text-green-600"
+                          ? "text-success"
                           : item.kind === "expense"
                             ? "text-foreground"
                             : "text-muted-foreground"
@@ -519,7 +519,7 @@ export default function CashflowPage() {
                       {formatCurrency(item.amount)}
                     </p>
                     {item.kind === "expense" && (
-                      <p className={cn("text-xs", item.funded ? "text-green-600" : "text-amber-600")}>
+                      <p className={cn("text-xs", item.funded ? "text-success" : "text-warning")}>
                         {item.funded ? "Zasilone" : `Brakuje ${formatCurrency(item.shortfall)}`}
                       </p>
                     )}

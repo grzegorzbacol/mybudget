@@ -199,7 +199,7 @@ function TransactionDetailBody({
         <p
           className={cn(
             "text-3xl font-bold",
-            transaction.amount < 0 ? "text-red-500" : "text-green-600"
+            transaction.amount < 0 ? "text-destructive" : "text-success"
           )}
         >
           {formatCurrency(transaction.amount)}

@@ -402,8 +402,8 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
             {(
               [
-                ["expense", "Wydatek", "text-red-500"],
-                ["income", "Przychód", "text-green-600"],
+                ["expense", "Wydatek", "text-destructive"],
+                ["income", "Przychód", "text-success"],
                 ["transfer", "Transfer", "text-foreground"],
               ] as const
             ).map(([value, label, active]) => (
@@ -457,7 +457,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
             </div>
           </div>
           {!editTransaction && date > todayIso() && (
-            <p className="text-sm text-amber-800 dark:text-amber-200">
+            <p className="text-sm text-warning">
               Data w przyszłości. Zapis jako transakcja ruszy saldo i koperty od razu.
               {onPlanInstead ? (
                 <>
@@ -479,8 +479,8 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
           )}
 
           {(!accounts || accounts.length === 0) && (
-            <div className="space-y-2 rounded-md border border-amber-500/40 px-3 py-2">
-              <p className="text-sm text-amber-800 dark:text-amber-200">
+            <div className="space-y-2 rounded-md border border-warning/40 px-3 py-2">
+              <p className="text-sm text-warning">
                 Nie masz jeszcze konta — bez niego nie da się dodać wydatku.
               </p>
               <Button
@@ -817,7 +817,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
 
           <Button
             type="submit"
-            className={`w-full ${type === "income" ? "bg-green-600 hover:bg-green-700" : ""}`}
+            className={`w-full ${type === "income" ? "bg-success hover:bg-success/90" : ""}`}
             disabled={pending || !accountId}
           >
             {pending

@@ -19,7 +19,7 @@ export function GenericPayeeBanner() {
   if (!shouldShowGenericCardBanner(genericCardCount)) return null;
 
   return (
-    <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-50">
+    <div className="rounded-lg border border-warning/40 bg-warning/5 px-3 py-3 text-sm">
       <p className="font-medium">Zaimportuj ponownie CSV mBank, żeby zobaczyć sklepy</p>
       <p className="mt-1 text-xs opacity-90">
         {genericCardCount} transakcji kartą ma tylko „ZAKUP PRZY UŻYCIU KARTY” / BLIK — nazwa sklepu nie została
@@ -31,7 +31,7 @@ export function GenericPayeeBanner() {
         <RepairPayeesButton />
         <Link
           href="/import"
-          className="inline-flex h-8 items-center rounded-md border border-amber-400 bg-white px-3 text-xs font-medium dark:bg-transparent"
+          className="inline-flex h-8 items-center rounded-md border border-warning/50 bg-card px-3 text-xs font-medium"
         >
           Otwórz import
         </Link>

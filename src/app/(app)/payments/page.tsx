@@ -59,9 +59,9 @@ function billAmount(amount: number) {
 }
 
 const STATUS_STYLE: Record<PaymentStatus, string> = {
-  overdue: "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300",
-  upcoming: "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200",
-  paid: "bg-green-100 text-green-800 dark:bg-green-950/60 dark:text-green-300",
+  overdue: "bg-destructive/10 text-destructive",
+  upcoming: "bg-warning/10 text-warning",
+  paid: "bg-success/10 text-success",
 };
 
 export default function PaymentsPage() {
@@ -307,8 +307,8 @@ export default function PaymentsPage() {
       )}
 
       {data?.warning && (
-        <Card className="border-amber-500/40">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm text-amber-800 dark:text-amber-200">
+        <Card className="border-warning/40">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm text-warning">
             <p>{polishPaymentsWarning(data.warning) ?? data.warning}</p>
             {needsPaymentsSchemaRepair(data.warning) && (
               <Button
@@ -643,7 +643,7 @@ function SummaryCard({
   icon: typeof AlertCircle;
 }) {
   return (
-    <Card className={cn(tone === "overdue" && count > 0 && "border-red-500/40")}>
+    <Card className={cn(tone === "overdue" && count > 0 && "border-destructive/40")}>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm text-muted-foreground">
           <Icon className="h-4 w-4" />
@@ -687,7 +687,7 @@ function PaymentSection({
             key={item.id}
             className={cn(
               "flex items-center justify-between gap-3 rounded-md border px-3 py-2",
-              item.status === "overdue" && "border-red-500/30",
+              item.status === "overdue" && "border-destructive/30",
               item.status === "paid" && "opacity-80"
             )}
           >

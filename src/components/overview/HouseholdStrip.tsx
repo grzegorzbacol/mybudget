@@ -39,7 +39,7 @@ export function HouseholdStrip() {
           </p>
         </div>
         {debt ? (
-          <p className={cn("text-sm", "text-amber-600")}>
+          <p className={cn("text-sm", "text-warning")}>
             {debt.fromName} oddaje {formatCurrency(debt.amount)} {debt.toName}
           </p>
         ) : members.length > 1 ? (

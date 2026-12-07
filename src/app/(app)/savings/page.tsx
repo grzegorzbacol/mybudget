@@ -419,14 +419,14 @@ export default function SavingsPage() {
             </p>
           </CardContent>
         </Card>
-        <Card className={cn(behindCount > 0 && "border-amber-500/40")}>
+        <Card className={cn(behindCount > 0 && "border-warning/40")}>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm text-muted-foreground">Do rozdzielenia</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{formatCurrency(budget?.readyToAssign ?? 0)}</p>
             {behindCount > 0 ? (
-              <p className="text-xs text-amber-600">{formatGoalsBehind(behindCount)} z wpłatą</p>
+              <p className="text-xs text-warning">{formatGoalsBehind(behindCount)} z wpłatą</p>
             ) : (
               <p className="text-xs text-muted-foreground">Cele na bieżąco</p>
             )}
@@ -496,9 +496,9 @@ export default function SavingsPage() {
                       className={cn(
                         "ml-2 text-xs",
                         point.delta > 0.005
-                          ? "text-green-600"
+                          ? "text-success"
                           : point.delta < -0.005
-                            ? "text-red-600"
+                            ? "text-destructive"
                             : "text-muted-foreground"
                       )}
                     >
@@ -581,7 +581,7 @@ export default function SavingsPage() {
           const onTrack = !behind && (monthly <= 0.005 || contributed + 0.005 >= monthly);
 
           return (
-            <Card key={goal.id} className={cn(behind && "border-amber-500/40")}>
+            <Card key={goal.id} className={cn(behind && "border-warning/40")}>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center justify-between gap-2 text-base">
                   <span className="flex items-center gap-2">
@@ -600,7 +600,7 @@ export default function SavingsPage() {
                       ? `${formatCurrency(contributed)} / ${formatCurrency(target)} w tym miesiącu`
                       : `${formatCurrency(available)} / ${formatCurrency(target)}`}
                   </span>
-                  <span className={cn("font-medium", onTrack ? "text-green-600" : "text-amber-600")}>
+                  <span className={cn("font-medium", onTrack ? "text-success" : "text-warning")}>
                     {progress.toFixed(0)}% · {onTrack ? "na bieżąco" : "zaległość"}
                   </span>
                 </div>
@@ -612,7 +612,7 @@ export default function SavingsPage() {
                         key={mark.pct}
                         className={cn(
                           "rounded-full border px-2 py-0.5",
-                          mark.reached ? "border-green-600 text-green-700" : "text-muted-foreground"
+                          mark.reached ? "border-success text-success" : "text-muted-foreground"
                         )}
                       >
                         {mark.pct}% {mark.reached ? "✓" : formatCurrency(mark.amount)}
@@ -632,7 +632,7 @@ export default function SavingsPage() {
                   )}
                 </div>
                 {behind && (
-                  <p className="text-sm text-amber-600">
+                  <p className="text-sm text-warning">
                     Żeby zdążyć, przydziel {formatCurrency(monthly)} w tym miesiącu (brakuje{" "}
                     {formatCurrency(monthly - contributed)}).
                   </p>

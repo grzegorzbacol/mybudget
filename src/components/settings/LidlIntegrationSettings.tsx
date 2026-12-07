@@ -117,7 +117,7 @@ export function LidlIntegrationSettings() {
         {configured ? (
           <div className="space-y-2">
             <p>
-              <span className="font-medium text-green-600 dark:text-green-400">Połączono z Lidl Plus.</span>{" "}
+              <span className="font-medium text-success">Połączono z Lidl Plus.</span>{" "}
               {lastSync ? `Ostatnia synchronizacja: ${lastSync}.` : "Jeszcze nie synchronizowano."}
             </p>
             <div className="flex flex-wrap gap-2">

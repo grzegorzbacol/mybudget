@@ -128,7 +128,7 @@ export default function WealthPage() {
           {isOnBudget(account) ? " · w budżecie" : " · śledzone"}
         </span>
       </span>
-      <span className={cn("font-medium", liability && "text-red-500")}>
+      <span className={cn("font-medium", liability && "text-destructive")}>
         {formatCurrency(Math.abs(displayBalance(shown)))}
       </span>
     </button>
@@ -231,7 +231,7 @@ export default function WealthPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm text-muted-foreground">Aktywa</CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold text-green-600">{formatCurrency(totals.assets)}</CardContent>
+          <CardContent className="text-2xl font-bold text-success">{formatCurrency(totals.assets)}</CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">

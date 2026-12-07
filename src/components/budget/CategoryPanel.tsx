@@ -116,14 +116,14 @@ export function CategoryPanel({
               </div>
               <div className="rounded-lg bg-muted p-2">
                 <p className="text-muted-foreground">Dostępne</p>
-                <p className={cn("font-semibold", row.available < 0 ? "text-red-500" : "text-green-600")}>
+                <p className={cn("font-semibold", row.available < 0 ? "text-destructive" : "text-success")}>
                   {formatCurrency(row.available)}
                 </p>
               </div>
             </div>
 
             {row.available < 0 && (
-              <p className="rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">
+              <p className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">
                 Koperta na minusie. Przenieś środki z innej kategorii albo przydziel z „Do rozdzielenia”.
               </p>
             )}
@@ -250,7 +250,7 @@ export function CategoryPanel({
                         style={{ width: `${(bankSpent / (bankSpent + cashSpent)) * 100}%` }}
                       />
                       <div
-                        className="rounded-full bg-amber-500"
+                        className="rounded-full bg-warning"
                         style={{ width: `${(cashSpent / (bankSpent + cashSpent)) * 100}%` }}
                       />
                     </div>
@@ -283,7 +283,7 @@ export function CategoryPanel({
                         {t.account && ` · ${t.account.type === "cash" ? "💵" : "🏦"} ${t.account.name}`}
                       </p>
                     </div>
-                    <span className={cn("ml-2 shrink-0 font-semibold", t.amount < 0 ? "text-red-500" : "text-green-600")}>
+                    <span className={cn("ml-2 shrink-0 font-semibold", t.amount < 0 ? "text-destructive" : "text-success")}>
                       {formatCurrency(t.amount)}
                     </span>
                   </button>

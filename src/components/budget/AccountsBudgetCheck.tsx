@@ -21,7 +21,7 @@ export function AccountsBudgetCheckBanner({
       );
     }
     return (
-      <div className="rounded-md border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm">
+      <div className="rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm">
         <p className="font-medium">Konta zgadzają się z budżetem</p>
         <p className="text-muted-foreground">
           Gotówka w budżecie {formatCurrency(check.accountsTotal)} = Do rozdzielenia + dostępne w kopertach{" "}
@@ -34,11 +34,11 @@ export function AccountsBudgetCheckBanner({
   return (
     <div
       className={cn(
-        "rounded-md border border-amber-500/40 bg-background px-3 py-2 text-sm",
+        "rounded-md border border-warning/40 bg-background px-3 py-2 text-sm",
         compact && "mt-3"
       )}
     >
-      <p className="font-medium text-amber-800 dark:text-amber-400">Konta nie zgadzają się z budżetem</p>
+      <p className="font-medium text-warning">Konta nie zgadzają się z budżetem</p>
       <p className="mt-1 text-muted-foreground">{warning}</p>
       <p className="mt-1 text-muted-foreground">
         Konta {formatCurrency(check.accountsTotal)} · budżet {formatCurrency(check.allocatedTotal)} · różnica{" "}

@@ -175,7 +175,7 @@ export default function SettlePage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className={cn("text-xl font-bold", row.net > 0.005 ? "text-green-600" : row.net < -0.005 ? "text-red-500" : "")}>
+              <p className={cn("text-xl font-bold", row.net > 0.005 ? "text-success" : row.net < -0.005 ? "text-destructive" : "")}>
                 {formatCurrency(row.net)}
               </p>
               <p className="text-sm text-muted-foreground">

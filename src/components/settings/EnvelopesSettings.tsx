@@ -458,7 +458,7 @@ export function EnvelopesSettings() {
               </p>
             )}
             {conflict ? (
-              <p className="text-amber-700 dark:text-amber-400">
+              <p className="text-warning">
                 {conflict.counts
                   ? `Ta koperta ma ${formatCategoryRelatedPart(conflict.counts)}. Transakcje zostaną bez kategorii, cele i przydziały tej koperty zostaną usunięte.`
                   : conflict.error}
@@ -607,8 +607,8 @@ function StatCell({
         className={cn(
           "tabular-nums font-medium",
           missing && "text-muted-foreground",
-          emphasize && over && "text-red-500",
-          emphasize && positive && "text-green-600 dark:text-green-400"
+          emphasize && over && "text-destructive",
+          emphasize && positive && "text-success"
         )}
       >
         {missing ? "—" : formatCurrency(amount)}

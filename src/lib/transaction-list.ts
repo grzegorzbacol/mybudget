@@ -173,8 +173,8 @@ export function transactionAmountClass(
   accountScoped: boolean
 ): string {
   const tone = transactionAmountTone(tx, accountScoped);
-  if (tone === "out") return "text-red-500";
-  if (tone === "in") return "text-green-600";
+  if (tone === "out") return "text-destructive";
+  if (tone === "in") return "text-success";
   return "text-muted-foreground";
 }
 

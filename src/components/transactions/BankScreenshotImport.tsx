@@ -399,7 +399,7 @@ export function BankScreenshotImport({ defaultAccountId }: { defaultAccountId?: 
                             )}
                           </div>
                           {isDup && (
-                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                            <p className="text-xs text-warning">
                               Możliwy duplikat — odznaczony domyślnie
                             </p>
                           )}
