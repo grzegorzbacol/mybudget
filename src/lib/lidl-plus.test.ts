@@ -79,6 +79,34 @@ describe("parseLidlReceipt", () => {
     expect(receipt!.storeName).toBe("Lidl");
   });
 
+  it("parses a v3 ticket with items only in htmlPrintedReceipt", () => {
+    // Skrócony, ale wierny fragment prawdziwego paragonu v3 (2026-12-07).
+    const html = `<html><body><pre>
+<span class="purchase_list"><span id="purchase_list_line_1" class="currency" data-currency="zł">2026-12-04</span>
+<span id="purchase_list_line_3" class="article" data-art-id="5561146" data-unit-price="31,99" data-tax-type="A" data-art-description="Soplica Wedel likier">Soplica Wedel likier          </span>
+<span id="purchase_list_line_4" class="article" data-art-id="5561146" data-unit-price="31,99" data-tax-type="A" data-art-description="Soplica Wedel likier">                     1 * 31.99 31.99 A</span>
+<span id="purchase_list_line_7" class="article" data-art-id="1007511" data-unit-price="0,99" data-tax-type="A" data-art-description="Torba papierowa">Torba papierowa               </span>
+<span id="purchase_list_line_8" class="article" data-art-id="1007511" data-unit-price="0,99" data-tax-type="A" data-art-description="Torba papierowa">                       1 * 0.99 0.99 A</span>
+<span id="purchase_list_line_9" class="article" data-art-id="77" data-unit-price="9,99" data-tax-type="B" data-art-description="Ser g&oacute;rski">Ser g&oacute;rski                  </span>
+<span id="purchase_list_line_10" class="article" data-art-id="77" data-unit-price="9,99" data-tax-type="B" data-art-description="Ser g&oacute;rski">                   0,345 * 9.99 3.45 B</span>
+</span></pre></body></html>`;
+    const receipt = parseLidlReceipt({
+      id: "2400227612026120452830",
+      date: "2026-12-04T17:04:17",
+      totalAmount: 74.96,
+      htmlPrintedReceipt: html,
+      store: { name: "Katowice, Szopienicka 58 B" },
+    });
+    expect(receipt).not.toBeNull();
+    expect(receipt!.total).toBe(74.96);
+    expect(receipt!.storeName).toBe("Lidl Katowice, Szopienicka 58 B");
+    expect(receipt!.items).toEqual([
+      { name: "Soplica Wedel likier", amount: 31.99 },
+      { name: "Torba papierowa", amount: 0.99 },
+      { name: "Ser górski", amount: 3.45 },
+    ]);
+  });
+
   it("rejects receipts without id, date or value", () => {
     expect(parseLidlReceipt(null)).toBeNull();
     expect(parseLidlReceipt({ date: "2025-01-01" })).toBeNull();

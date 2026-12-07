@@ -10,7 +10,10 @@ import { money } from "./money";
  */
 
 const ACCOUNTS_URL = "https://accounts.lidl.com/connect/token";
+// Lista paragonów wciąż żyje w v2, ale szczegóły przeniesiono do v3 (v2 → HTTP 400,
+// potwierdzone 2026-12-07). W v3 pozycje są wyłącznie w htmlPrintedReceipt.
 const TICKETS_BASE = "https://tickets.lidlplus.com/api/v2";
+const TICKET_DETAIL_BASE = "https://tickets.lidlplus.com/api/v3";
 // base64("LidlPlusNativeClient:secret") — stały identyfikator aplikacji mobilnej.
 const BASIC_AUTH = "Basic TGlkbFBsdXNOYXRpdmVDbGllbnQ6c2VjcmV0";
 
@@ -60,7 +63,9 @@ function requestTimeout(): AbortSignal | undefined {
 
 function appHeaders(language: string, accessToken?: string): Record<string, string> {
   const headers: Record<string, string> = {
-    "App-Version": "999.99.9",
+    // Realistyczna wersja aplikacji — zmyślona (999.99.9) jest flagowana przez WAF
+    // Lidla, który wtedy trzyma połączenie bez odpowiedzi.
+    "App-Version": "16.46.4",
     "Operating-System": "iOS",
     App: "com.lidl.eci.lidl.plus",
     "Accept-Language": language,
@@ -135,7 +140,7 @@ export async function fetchLidlTicketDetail(
   ticketId: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<unknown> {
-  const url = `${TICKETS_BASE}/${country.toUpperCase()}/tickets/${encodeURIComponent(ticketId)}`;
+  const url = `${TICKET_DETAIL_BASE}/${country.toUpperCase()}/tickets/${encodeURIComponent(ticketId)}`;
   const response = await fetchImpl(url, {
     headers: appHeaders(language, tokens.accessToken),
     signal: requestTimeout(),
@@ -194,7 +199,53 @@ function lineAmount(line: RawItemsLine): number {
   return money(unit * qty);
 }
 
-/** Toleruje oba znane kształty szczegółów paragonu (v1/v2, różne kraje). */
+/** Dekoduje encje spotykane w paragonach Lidla (&oacute; itd.). */
+function decodeHtmlEntities(value: string): string {
+  const named: Record<string, string> = {
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+    oacute: "ó",
+    Oacute: "Ó",
+  };
+  return value.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body: string) => {
+    if (body.startsWith("#x") || body.startsWith("#X")) {
+      const code = Number.parseInt(body.slice(2), 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+    }
+    if (body.startsWith("#")) {
+      const code = Number.parseInt(body.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+    }
+    return named[body] ?? whole;
+  });
+}
+
+/**
+ * Pozycje z htmlPrintedReceipt (API v3): każda linia kwoty to span
+ * class="article" z data-art-description i tekstem "ilość * cena kwota [PTU]".
+ */
+export function parseLidlHtmlReceiptItems(html: string): LidlReceiptItem[] {
+  const items: LidlReceiptItem[] = [];
+  const spanRe = /<span\b([^>]*\bclass="[^"]*\barticle\b[^"]*"[^>]*)>([^<]*)<\/span>/g;
+  const amountRe = /(\d+(?:[.,]\d+)?)\s*\*\s*\d+[.,]\d+\s+(-?\d+[.,]\d+)/;
+  let match: RegExpExecArray | null;
+  while ((match = spanRe.exec(html)) !== null) {
+    const [, attrs, text] = match;
+    const amount = amountRe.exec(text);
+    if (!amount) continue; // linia z samą nazwą — kwota jest w bliźniaczej linii
+    const description = /data-art-description="([^"]*)"/.exec(attrs)?.[1] ?? "";
+    const name = decodeHtmlEntities(description).trim() || "Pozycja";
+    const value = parseLidlAmount(amount[2]);
+    if (value > 0) items.push({ name, amount: value });
+  }
+  return items;
+}
+
+/** Toleruje znane kształty szczegółów paragonu (v2 strukturalne i v3 z HTML). */
 export function parseLidlReceipt(raw: unknown): LidlReceipt | null {
   if (!raw || typeof raw !== "object") return null;
   const data = raw as {
@@ -206,6 +257,7 @@ export function parseLidlReceipt(raw: unknown): LidlReceipt | null {
     itemsLine?: unknown;
     itemsLines?: unknown;
     lines?: unknown;
+    htmlPrintedReceipt?: unknown;
     storeName?: unknown;
     store?: { name?: unknown } | null;
   };
@@ -229,12 +281,16 @@ export function parseLidlReceipt(raw: unknown): LidlReceipt | null {
         ? data.lines
         : [];
 
-  const items: LidlReceiptItem[] = rawLines
+  let items: LidlReceiptItem[] = rawLines
     .map((line) => {
       const row = line as RawItemsLine;
       return { name: lineName(row), amount: lineAmount(row) };
     })
     .filter((item) => item.amount > 0);
+
+  if (items.length === 0 && typeof data.htmlPrintedReceipt === "string") {
+    items = parseLidlHtmlReceiptItems(data.htmlPrintedReceipt);
+  }
 
   const itemSum = money(items.reduce((sum, item) => sum + item.amount, 0));
   const statedTotal = parseLidlAmount(data.totalAmountNumeric ?? data.totalAmount);
