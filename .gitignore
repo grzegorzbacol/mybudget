@@ -37,3 +37,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# iCloud Drive duplicates ("name 2.ext")
+* 2.*
+* 2
+.claude/
