@@ -276,6 +276,75 @@ export async function syncLidlReceipts(options: {
   return result;
 }
 
+/** Czy ostatnia synchronizacja jest świeższa niż staleHours (dla cichej synchronizacji). */
+export function isLidlSyncFresh(
+  lastSyncAt: string | null,
+  staleHours: number,
+  now: Date = new Date()
+): boolean {
+  if (!lastSyncAt) return false;
+  const last = Date.parse(lastSyncAt);
+  if (Number.isNaN(last)) return false;
+  return now.getTime() - last < staleHours * 3_600_000;
+}
+
+/** Konto członka rodziny, na które cron podpisuje importowane transakcje: owner, potem najstarszy. */
+export async function pickLidlSyncUser(
+  supabase: LidlSyncClient,
+  familyId: string
+): Promise<string | null> {
+  const { data } = await supabase
+    .from("family_members")
+    .select("user_id, role")
+    .eq("family_id", familyId)
+    .order("joined_at", { ascending: true });
+  if (!Array.isArray(data)) return null;
+  const rows = data as Array<{ user_id?: unknown; role?: unknown }>;
+  const owner = rows.find((row) => row.role === "owner");
+  const chosen = owner ?? rows[0];
+  return chosen && typeof chosen.user_id === "string" ? chosen.user_id : null;
+}
+
+export type LidlCronFamilyResult = {
+  familyId: string;
+  result: LidlSyncResult | { error: string; status: number };
+};
+
+/**
+ * Tryb cron (service role): iteruje po rodzinach z integracją Lidl Plus.
+ * Service role omija RLS, więc każde zapytanie wewnątrz jawnie filtruje po family_id.
+ */
+export async function syncAllLidlIntegrations(options: {
+  supabase: LidlSyncClient;
+  fetchImpl?: typeof fetch;
+}): Promise<{ families: LidlCronFamilyResult[] } | { error: string }> {
+  const { supabase, fetchImpl } = options;
+  const { data, error } = await supabase
+    .from("family_integrations")
+    .select("family_id")
+    .eq("provider", LIDL_PROVIDER);
+  if (error) return { error: error.message };
+
+  const familyIds = (Array.isArray(data) ? data : [])
+    .map((row) => (row as { family_id?: unknown }).family_id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0);
+
+  const families: LidlCronFamilyResult[] = [];
+  for (const familyId of familyIds) {
+    const userId = await pickLidlSyncUser(supabase, familyId);
+    if (!userId) {
+      families.push({
+        familyId,
+        result: { error: "Brak członka rodziny do podpisania transakcji", status: 500 },
+      });
+      continue;
+    }
+    const result = await syncLidlReceipts({ supabase, familyId, userId, fetchImpl });
+    families.push({ familyId, result });
+  }
+  return { families };
+}
+
 async function touchLastSync(supabase: LidlSyncClient, familyId: string) {
   await supabase
     .from("family_integrations")

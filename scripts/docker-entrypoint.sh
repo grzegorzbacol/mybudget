@@ -171,6 +171,34 @@ else
   echo "WARNING: DATABASE_URL not set, skipping migration. Budget/cashflow need transfer columns and scheduled_transactions on the PostgREST database."
 fi
 
+# Automatyczna synchronizacja Lidl Plus: pętla w tle woła tryb cron endpointu
+# POST /api/integrations/lidl/sync z Bearer SETUP_SECRET. Wyłączenie: LIDL_SYNC_DISABLED=1.
+if [ -n "${SETUP_SECRET:-}" ] && [ "${LIDL_SYNC_DISABLED:-0}" != "1" ]; then
+  lidl_hours="${LIDL_SYNC_INTERVAL_HOURS:-6}"
+  echo "Starting Lidl Plus auto-sync loop (every ${lidl_hours}h)..."
+  (
+    # Daj serwerowi czas na start, zanim pójdzie pierwsze wywołanie.
+    sleep 120
+    while :; do
+      node -e '
+const port = process.env.PORT || 3000;
+fetch(`http://127.0.0.1:${port}/api/integrations/lidl/sync`, {
+  method: "POST",
+  headers: { authorization: `Bearer ${process.env.SETUP_SECRET}` },
+})
+  .then(async (res) => {
+    const text = await res.text();
+    console.log(`[lidl-sync] HTTP ${res.status} ${text.slice(0, 500)}`);
+  })
+  .catch((err) => console.error(`[lidl-sync] ${err.message}`));
+' || true
+      sleep $(( lidl_hours * 3600 ))
+    done
+  ) &
+else
+  echo "Lidl Plus auto-sync loop disabled (SETUP_SECRET unset or LIDL_SYNC_DISABLED=1)."
+fi
+
 # Bind then open a pg client in this Node process before Coolify routes users.
 # A TCP-only healthcheck would otherwise send the first /api/cashflow at a cold pool.
 node server.js &

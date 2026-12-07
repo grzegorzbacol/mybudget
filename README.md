@@ -96,6 +96,14 @@ Dane przykładowe (tylko pusty budżet): Ustawienia → **Wczytaj dane przykład
   deduplikowany po id paragonu; kategoria podpowiadana z historii payee „Lidl”.
   Uwaga: nieoficjalne API aplikacji Lidl Plus — token rotuje przy każdej synchronizacji
   (zapisujemy nowy automatycznie) i integracja może przestać działać po zmianach u Lidla.
+  **Synchronizacja automatyczna:** kontener (`scripts/docker-entrypoint.sh`) uruchamia pętlę,
+  która co `LIDL_SYNC_INTERVAL_HOURS` godzin (domyślnie 6) woła
+  `POST /api/integrations/lidl/sync` z nagłówkiem `Authorization: Bearer $SETUP_SECRET`
+  — tryb cron iteruje po wszystkich rodzinach z integracją (service role, jawny filtr
+  po `family_id`). Wymaga env `SETUP_SECRET`; wyłączenie: `LIDL_SYNC_DISABLED=1`.
+  Dodatkowo wejście na /transactions odpala cichą synchronizację, gdy `last_sync_at`
+  jest starszy niż 12 h. Ręczne wywołanie z zewnątrz:
+  `curl -X POST -H "Authorization: Bearer $SETUP_SECRET" https://twoja-domena/api/integrations/lidl/sync`.
 - **Budżet miesięczny** — koperty, Do rozdzielenia, przydział, **Zasil braki**, przenoszenie środków, zaległości
 - **Transakcje** — wydatek, przychód (→ Do rozdzielenia), transfer między kontami, flaga uzgodnienia (C/U), podział równo lub własnymi kwotami
 - **Przepływy (cashflow)** — wpływy vs wydatki tydzień/miesiąc (plan vs fakt), kalendarz rachunków, czy plan jest zasilony, prognoza „kiedy ciasno”, tempo wydatków, horyzont 30/60/90 dni

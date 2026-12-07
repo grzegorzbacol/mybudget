@@ -126,7 +126,7 @@ describe("insertRowsWithSchemaRepair", () => {
       async (rows) => {
         batches.push(rows.map((row) => ({ ...row })));
         if (rows.some((row) => "payment_account_id" in row)) {
-          return { data: null, error: { code: "PGRST204", message, details: null, hint: null } };
+          return { data: null, error: { code: "PGRST204", message, details: undefined, hint: undefined } };
         }
         return { data: rows.map((row) => ({ id: "pay-1", ...row })), error: null };
       },

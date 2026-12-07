@@ -152,7 +152,12 @@ describe("credit card budget", () => {
     expect(data.readyToAssign).toBe(800);
     expect(data.creditCards?.[0]).toMatchObject({ debt: 0, reserved: 0, unfunded: 0, overspent: 0 });
     expect(checkBudgetMonthAccounts(data, [checking, card]).matches).toBe(true);
-    expect(contributionToSpending(tx({ amount: -50, transfer_id: "pay", account_id: "checking" }), [checking, card])).toBe(0);
+    expect(
+      contributionToSpending(
+        tx({ amount: -50, date: "2026-09-20", transfer_id: "pay", account_id: "checking" }),
+        [checking, card]
+      )
+    ).toBe(0);
   });
 
   it("shows an October card payment only in October, and rewinds September debt", () => {
@@ -379,7 +384,7 @@ describe("credit card budget", () => {
     expect(checkBudgetMonthAccounts(data, [checking, card]).matches).toBe(true);
     expect(
       contributionToSpending(
-        tx({ amount: -500, account_id: "cc", payee: "Saldo początkowe", memo: "Opening balance" }),
+        tx({ amount: -500, date: "2026-09-01", account_id: "cc", payee: "Saldo początkowe", memo: "Opening balance" }),
         [checking, card]
       )
     ).toBe(0);

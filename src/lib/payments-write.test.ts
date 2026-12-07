@@ -105,8 +105,8 @@ function createMemoryClient(tables: Record<string, MemoryRow[]>): PaymentsWriteC
           filters.push({ type: "eq", col, val });
           return api;
         },
-        in: (col: string, vals: unknown[]) => {
-          filters.push({ type: "in", col, vals });
+        in: (col: string, vals: readonly unknown[]) => {
+          filters.push({ type: "in", col, vals: [...vals] });
           return api;
         },
         maybeSingle: async () => {

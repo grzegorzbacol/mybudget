@@ -38,6 +38,20 @@ W Coolify → **Environment Variables** ustaw jako **Build Variable** (dostępne
 | `DATABASE_URL` | Połączenie aplikacji / PostgREST. Live: rola **`postgres` z `rolsuper=f`** — **nie** jest właścicielem `transactions` (INSERT/UPDATE działają). |
 | `DATABASE_OWNER_URL` albo `SUPABASE_DB_URL` | **Właściciel** tabel: **`supabase_admin`** na tej samej bazie. Wymagane do `ALTER TABLE`. App spróbuje też `SET ROLE supabase_admin`. |
 | `GIT_COMMIT` | SHA commita w `GET /api/health` (`revision` / `gitSha`). Coolify może też wstrzyknąć `SOURCE_COMMIT` przy buildzie. |
+| `SETUP_SECRET` | Sekret Bearer dla `POST /api/setup/migrate` **i** trybu cron `POST /api/integrations/lidl/sync`. Bez niego pętla auto-sync Lidl Plus nie startuje. |
+| `LIDL_SYNC_INTERVAL_HOURS` | Opcjonalnie: co ile godzin pętla w kontenerze synchronizuje paragony Lidl Plus (domyślnie `6`). |
+| `LIDL_SYNC_DISABLED` | Opcjonalnie: `1` wyłącza pętlę auto-sync (ręczny przycisk w Ustawieniach dalej działa). |
+
+### Automatyczna synchronizacja Lidl Plus
+
+`scripts/docker-entrypoint.sh` uruchamia w tle pętlę, która 2 minuty po starcie, a potem co
+`LIDL_SYNC_INTERVAL_HOURS` godzin woła `http://127.0.0.1:3000/api/integrations/lidl/sync`
+z nagłówkiem `Authorization: Bearer $SETUP_SECRET`. Tryb cron używa service role
+(`SUPABASE_SERVICE_ROLE_KEY`) i iteruje po wszystkich rodzinach z wierszem
+`family_integrations` (provider `lidl_plus`); transakcje podpisuje kontem ownera rodziny.
+W logu kontenera każde wywołanie zostawia linię `[lidl-sync] HTTP 200 {...}`.
+Rotowany refresh token Lidla jest zapisywany przy każdym przebiegu, więc pętla
+podtrzymuje też ważność tokenu.
 
 ### Self-hosted Supabase w Coolify
 
