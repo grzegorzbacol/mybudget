@@ -77,7 +77,8 @@ export function LidlIntegrationSettings() {
         toast.info("Brak nowych paragonów w Lidl Plus");
       }
       if (data.errors?.length) {
-        toast.warning(`Część paragonów pominięto (${data.errors.length}) — spróbuj ponownie później`);
+        const detail = data.errors[0] ? ` — ${data.errors[0].slice(0, 160)}` : "";
+        toast.warning(`Część paragonów pominięto (${data.errors.length})${detail}`, { duration: 15000 });
       }
       queryClient.invalidateQueries({ queryKey: ["lidl-integration"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });

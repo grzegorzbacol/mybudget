@@ -48,6 +48,16 @@ export type LidlReceipt = {
   storeName: string;
 };
 
+// Akamai przed API Lidla potrafi "tarpitować" (trzymać połączenie bez odpowiedzi);
+// bez limitu jedno wiszące zapytanie zjada cały budżet czasu synchronizacji.
+const REQUEST_TIMEOUT_MS = 20_000;
+
+function requestTimeout(): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    : undefined;
+}
+
 function appHeaders(language: string, accessToken?: string): Record<string, string> {
   const headers: Record<string, string> = {
     "App-Version": "999.99.9",
@@ -74,6 +84,7 @@ export async function refreshLidlTokens(
       grant_type: "refresh_token",
       refresh_token: refreshToken,
     }).toString(),
+    signal: requestTimeout(),
   });
   if (!response.ok) {
     throw new Error(
@@ -98,7 +109,10 @@ export async function fetchLidlTicketPage(
   fetchImpl: typeof fetch = fetch
 ): Promise<LidlTicketSummary[]> {
   const url = `${TICKETS_BASE}/${country.toUpperCase()}/tickets?pageNumber=${page}&onlyFavorite=false&itemId=`;
-  const response = await fetchImpl(url, { headers: appHeaders(language, tokens.accessToken) });
+  const response = await fetchImpl(url, {
+    headers: appHeaders(language, tokens.accessToken),
+    signal: requestTimeout(),
+  });
   if (!response.ok) {
     throw new Error(`Lidl Plus: błąd pobierania listy paragonów (HTTP ${response.status})`);
   }
@@ -122,7 +136,10 @@ export async function fetchLidlTicketDetail(
   fetchImpl: typeof fetch = fetch
 ): Promise<unknown> {
   const url = `${TICKETS_BASE}/${country.toUpperCase()}/tickets/${encodeURIComponent(ticketId)}`;
-  const response = await fetchImpl(url, { headers: appHeaders(language, tokens.accessToken) });
+  const response = await fetchImpl(url, {
+    headers: appHeaders(language, tokens.accessToken),
+    signal: requestTimeout(),
+  });
   if (!response.ok) {
     throw new Error(`Lidl Plus: błąd pobierania paragonu ${ticketId} (HTTP ${response.status})`);
   }

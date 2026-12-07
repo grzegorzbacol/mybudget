@@ -198,7 +198,7 @@ export async function syncLidlReceipts(options: {
 
   const result: LidlSyncResult = { imported: 0, skipped: 0, errors: [], tokenRotated: true };
 
-  let summaries: Array<{ id: string }> = [];
+  let summaries: Array<{ id: string; date: string | null }> = [];
   try {
     for (let page = 1; page <= MAX_PAGES; page += 1) {
       const pageRows = await fetchLidlTicketPage(tokens, country, language, page, fetchImpl);
@@ -208,6 +208,9 @@ export async function syncLidlReceipts(options: {
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Lidl Plus: błąd pobierania paragonów", status: 502 };
   }
+
+  // Najnowsze najpierw: limit MAX_NEW_RECEIPTS ma obcinać najstarsze, nie najświeższe.
+  summaries.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 
   if (summaries.length === 0) {
     await touchLastSync(supabase, familyId);
@@ -234,8 +237,13 @@ export async function syncLidlReceipts(options: {
 
   const categoryId = await lidlCategoryFromHistory(supabase, familyId);
 
+  let firstDetail = true;
   for (const ticketId of newIds) {
     try {
+      // Krótka przerwa między zapytaniami — seria 40 strzałów pod rząd prowokuje
+      // rate limiting po stronie Lidla.
+      if (!firstDetail) await new Promise((resolve) => setTimeout(resolve, 300));
+      firstDetail = false;
       const rawDetail = await fetchLidlTicketDetail(tokens, country, language, ticketId, fetchImpl);
       const receipt = parseLidlReceipt(rawDetail);
       if (!receipt) {
@@ -270,6 +278,11 @@ export async function syncLidlReceipts(options: {
         `Paragon ${ticketId}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
       );
     }
+  }
+
+  if (result.errors.length > 0) {
+    // Toast pokazuje tylko licznik — pełne komunikaty muszą trafić do logów serwera.
+    console.error(`[lidl-sync] rodzina ${familyId}: ${result.errors.length} błędów`, result.errors.slice(0, 5));
   }
 
   await touchLastSync(supabase, familyId);
