@@ -48,7 +48,7 @@ export function BottomNav() {
 
   return (
     <>
-      <nav className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
+      <nav className="pb-safe fixed bottom-0 left-0 right-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 md:hidden">
         <div className="flex h-16 items-center justify-around px-1">
           {navItems.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
@@ -57,11 +57,18 @@ export function BottomNav() {
                 key={href}
                 href={href}
                 className={cn(
-                  "flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-[10px] transition-colors sm:text-xs",
+                  "flex min-w-0 flex-col items-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition-colors sm:text-xs",
                   active ? "text-primary" : "text-muted-foreground"
                 )}
               >
-                <Icon className="h-5 w-5" />
+                <span
+                  className={cn(
+                    "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
+                    active && "bg-primary/10 dark:bg-primary/20"
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
                 <span>{label}</span>
               </Link>
             );
@@ -70,11 +77,18 @@ export function BottomNav() {
             type="button"
             onClick={() => setMoreOpen(true)}
             className={cn(
-              "flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-[10px] transition-colors sm:text-xs",
+              "flex min-w-0 flex-col items-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition-colors sm:text-xs",
               moreActive ? "text-primary" : "text-muted-foreground"
             )}
           >
-            <MoreHorizontal className="h-5 w-5" />
+            <span
+              className={cn(
+                "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
+                moreActive && "bg-primary/10 dark:bg-primary/20"
+              )}
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </span>
             <span>Więcej</span>
           </button>
         </div>
@@ -91,8 +105,10 @@ export function BottomNav() {
                 href={href}
                 onClick={() => setMoreOpen(false)}
                 className={cn(
-                  "flex items-center gap-2 rounded-lg border px-3 py-3 text-sm",
-                  pathname.startsWith(href) ? "border-primary bg-muted" : "hover:bg-muted/50"
+                  "flex items-center gap-2.5 rounded-lg border px-3 py-3 text-sm font-medium transition-colors",
+                  pathname.startsWith(href)
+                    ? "border-primary/40 bg-primary/10 text-primary"
+                    : "border-border/70 hover:bg-muted/60"
                 )}
               >
                 <Icon className="h-4 w-4" />

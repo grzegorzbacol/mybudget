@@ -4,48 +4,56 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 240 20% 99%;
+    --foreground: 240 10% 9%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 240 10% 9%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 262.1 83.3% 57.8%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 262.1 83.3% 57.8%;
-    --radius: 0.5rem;
+    --popover-foreground: 240 10% 9%;
+    --primary: 262 83% 56%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 10% 95%;
+    --secondary-foreground: 240 10% 15%;
+    --muted: 240 10% 96%;
+    --muted-foreground: 240 6% 44%;
+    --accent: 262 60% 96%;
+    --accent-foreground: 262 60% 30%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 60% 34%;
+    --success-foreground: 0 0% 100%;
+    --warning: 35 92% 38%;
+    --warning-foreground: 0 0% 100%;
+    --border: 240 8% 90%;
+    --input: 240 8% 86%;
+    --ring: 262 83% 56%;
+    --radius: 0.75rem;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 263.4 70% 50.4%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 263.4 70% 50.4%;
+    --background: 240 10% 5%;
+    --foreground: 240 10% 96%;
+    --card: 240 8% 8%;
+    --card-foreground: 240 10% 96%;
+    --popover: 240 8% 7%;
+    --popover-foreground: 240 10% 96%;
+    --primary: 262 85% 68%;
+    --primary-foreground: 262 60% 12%;
+    --secondary: 240 6% 14%;
+    --secondary-foreground: 240 10% 90%;
+    --muted: 240 6% 13%;
+    --muted-foreground: 240 6% 62%;
+    --accent: 262 40% 18%;
+    --accent-foreground: 262 70% 85%;
+    --destructive: 0 72% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 55% 52%;
+    --success-foreground: 152 60% 10%;
+    --warning: 42 90% 58%;
+    --warning-foreground: 42 90% 10%;
+    --border: 240 6% 16%;
+    --input: 240 6% 20%;
+    --ring: 262 85% 68%;
   }
 }
 
@@ -53,7 +61,29 @@
   * {
     @apply border-border;
   }
+  html {
+    scrollbar-gutter: stable;
+  }
   body {
     @apply bg-background text-foreground;
+    font-variant-numeric: tabular-nums;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    @apply bg-primary/20;
+  }
+}
+
+@layer utilities {
+  /* Brand gradient for logo marks, FABs and hero accents. */
+  .bg-brand-gradient {
+    @apply bg-gradient-to-br from-violet-500 via-purple-500 to-fuchsia-500;
+  }
+  .text-brand-gradient {
+    @apply bg-gradient-to-r from-violet-500 to-fuchsia-500 bg-clip-text text-transparent;
+  }
+  /* iOS safe area for fixed bottom navigation. */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }

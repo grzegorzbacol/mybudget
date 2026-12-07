@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Scale, TrendingUp, CircleCheck, CalendarClock } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -45,8 +46,8 @@ export function StatusStrip({
   if (!data?.supervision || !data.wealth) return null;
   if (data.degraded) {
     return (
-      <Card className="border-amber-500/40">
-        <CardContent className="py-3 text-sm text-amber-800 dark:text-amber-200">
+      <Card className="border-warning/40 bg-warning/5">
+        <CardContent className="py-3 text-sm text-warning">
           {data.warning || "Przepływy nie zdążyły się policzyć — nie pokazuję zer zamiast sald gospodarstwa."}
         </CardContent>
       </Card>
@@ -58,7 +59,10 @@ export function StatusStrip({
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm text-muted-foreground">Wartość netto</CardTitle>
+          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <Scale className="h-3.5 w-3.5" />
+            Wartość netto
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-xl font-bold">{formatCurrency(wealth.netWorth)}</p>
@@ -73,10 +77,13 @@ export function StatusStrip({
       </Card>
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm text-muted-foreground">Ten miesiąc (konta w budżecie)</CardTitle>
+          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <TrendingUp className="h-3.5 w-3.5" />
+            Ten miesiąc (konta w budżecie)
+          </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className={cn("text-xl font-bold", supervision.monthNet >= 0 ? "text-green-600" : "text-red-500")}>
+          <p className={cn("text-xl font-bold", supervision.monthNet >= 0 ? "text-success" : "text-destructive")}>
             {formatCurrency(supervision.monthNet)}
           </p>
           <p className="text-xs text-muted-foreground">
@@ -90,18 +97,24 @@ export function StatusStrip({
           </p>
         </CardContent>
       </Card>
-      <Card className={supervision.inTheBlack ? "" : "border-amber-500/40"}>
+      <Card className={supervision.inTheBlack ? "" : "border-warning/40 bg-warning/5"}>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm text-muted-foreground">Czy wychodzę na plus?</CardTitle>
+          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <CircleCheck className="h-3.5 w-3.5" />
+            Czy wychodzę na plus?
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-xl font-bold">{supervision.inTheBlack ? "Tak" : "Nie do końca"}</p>
           <p className="text-xs text-muted-foreground">{plusReason(supervision)}</p>
         </CardContent>
       </Card>
-      <Card className={supervision.tightOn ? "border-amber-500/40" : ""}>
+      <Card className={supervision.tightOn ? "border-warning/40 bg-warning/5" : ""}>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm text-muted-foreground">Kiedy ciasno?</CardTitle>
+          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <CalendarClock className="h-3.5 w-3.5" />
+            Kiedy ciasno?
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-xl font-bold">{supervision.tightOn ? formatDate(supervision.tightOn) : "W horyzoncie OK"}</p>
@@ -120,9 +133,9 @@ export function StatusStrip({
         </CardContent>
       </Card>
       {(supervision.threatenedGoals?.length ?? 0) > 0 && (
-        <Card className="border-amber-500/40 sm:col-span-2 lg:col-span-4">
+        <Card className="border-warning/40 bg-warning/5 sm:col-span-2 lg:col-span-4">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Cele zagrożone cashflowem</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Cele zagrożone cashflowem</CardTitle>
           </CardHeader>
           <CardContent className="space-y-1 text-sm">
             {(supervision.threatenedGoals ?? []).slice(0, 3).map((goal) => (

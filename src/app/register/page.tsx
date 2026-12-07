@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { safeInternalPath } from "@/lib/paths";
 import { translateAuthError } from "@/lib/auth-errors";
+import { Wallet } from "lucide-react";
 
 function RegisterForm() {
   const [email, setEmail] = useState("");
@@ -46,15 +47,22 @@ function RegisterForm() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Rejestracja</CardTitle>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-32 left-1/2 h-96 w-[36rem] -translate-x-1/2 rounded-full bg-primary/15 blur-3xl dark:bg-primary/10"
+      />
+      <Card className="relative w-full max-w-md shadow-xl shadow-black/5 dark:shadow-black/30">
+        <CardHeader className="items-center text-center">
+          <span className="bg-brand-gradient mb-2 flex h-12 w-12 items-center justify-center rounded-2xl shadow-lg shadow-primary/30">
+            <Wallet className="h-6 w-6 text-white" />
+          </span>
+          <CardTitle className="text-2xl tracking-tight">Rejestracja</CardTitle>
           <CardDescription>Utwórz konto MyBudget</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleRegister} className="space-y-4">
-            <div>
+            <div className="space-y-1.5">
               <Label htmlFor="name">Imię / nazwa</Label>
               <Input
                 id="name"
@@ -63,7 +71,7 @@ function RegisterForm() {
                 required
               />
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
@@ -73,7 +81,7 @@ function RegisterForm() {
                 required
               />
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label htmlFor="password">Hasło</Label>
               <Input
                 id="password"
