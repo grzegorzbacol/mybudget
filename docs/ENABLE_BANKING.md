@@ -80,3 +80,11 @@ automatycznie przy deployu, jeśli oba sekrety są ustawione. Log kontenera: lin
   identyczny z `NEXT_PUBLIC_APP_URL` + `/api/integrations/enablebanking/callback`.
 - **Puste transakcje przy działającej sesji** — mBank oddaje historię do ~90 dni bez
   rozszerzonej zgody; starsze transakcje wgraj raz przez CSV.
+- **„Bank nie zwrócił żadnych kont" po udanej autoryzacji** (typowe przy dodawaniu
+  drugiego banku, np. Revoluta) — aplikacja w trybie **Active (restricted)** widzi
+  wyłącznie konta podlinkowane do niej w Control Panelu
+  (<https://enablebanking.com/docs/api/linked-accounts/>). Wejdź w Control Panel →
+  swoja aplikacja → linkowanie kont (ten sam flow co „Activate by linking accounts"),
+  wybierz nowy bank i przejdź jego autoryzację. Potem w MyBudget „Pobierz konta
+  ponownie", a gdyby to nie pomogło — „Odnów zgodę" (nowa sesja). Samo linkowanie
+  nie zastępuje zgody PSD2 w MyBudget: to dwie osobne autoryzacje.

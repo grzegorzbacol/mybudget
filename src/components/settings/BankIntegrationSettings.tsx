@@ -229,7 +229,11 @@ export function BankIntegrationSettings() {
       if (data.accounts > 0) {
         toast.success(`Pobrano ${data.accounts} kont z banku — przypisz je do kont MyBudget`);
       } else {
-        toast.info("Bank nadal nie zwraca kont — spróbuj odnowić zgodę");
+        toast.info(
+          "Bank nadal nie zwraca kont. Aplikacja Enable Banking w trybie restricted widzi tylko konta " +
+            "podlinkowane do niej w Control Panelu — podlinkuj tam konta tego banku, a potem odnów zgodę.",
+          { duration: 15000 }
+        );
       }
       queryClient.invalidateQueries({ queryKey: ["bank-integration"] });
     },
@@ -309,7 +313,9 @@ export function BankIntegrationSettings() {
                 {connection.accounts.length === 0 ? (
                   <div className="space-y-2">
                     <p className="text-muted-foreground">
-                      Bank nie zwrócił jeszcze listy kont — pobierz ją z istniejącej sesji.
+                      Bank nie zwrócił jeszcze listy kont — pobierz ją z istniejącej sesji. Jeśli lista
+                      pozostaje pusta, podlinkuj konta tego banku do aplikacji w Control Panelu Enable
+                      Banking (tryb restricted widzi tylko podlinkowane konta), a potem odnów zgodę.
                     </p>
                     <Button
                       variant="outline"
