@@ -10,6 +10,13 @@ import {
   type LidlReceipt,
 } from "./lidl-plus";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
+import {
+  categorySplitsValid,
+  mergeCategorySplitLines,
+  replaceCategorySplits,
+  type CategorySplitInput,
+} from "./category-splits";
+import { categorizeLidlItemNames, type CategoryOption } from "./lidl-categorize";
 import { money } from "./money";
 import { insertRowWithSchemaRepair } from "./schema-write";
 
@@ -139,6 +146,75 @@ export function buildLidlTransactionInput(
   };
 }
 
+/** Koperty wydatkowe rodziny — lista dla kategoryzacji pozycji przez LLM. */
+async function loadExpenseCategories(
+  supabase: LidlSyncClient,
+  familyId: string
+): Promise<CategoryOption[]> {
+  const { data } = await supabase
+    .from("budget_categories")
+    .select("id, name")
+    .eq("family_id", familyId)
+    .not("group_name", "eq", "Przychody");
+  if (!Array.isArray(data)) return [];
+  return data.filter(
+    (row): row is CategoryOption =>
+      typeof (row as { id?: unknown }).id === "string" &&
+      typeof (row as { name?: unknown }).name === "string"
+  );
+}
+
+/**
+ * Dopasowuje splity kopert do sumy paragonu: różnicę (rabaty, kupony Lidl Plus,
+ * których nie ma w kwotach pozycji) domyka największa koperta.
+ */
+export function fitSplitsToTotal(
+  lines: CategorySplitInput[],
+  total: number
+): CategorySplitInput[] | null {
+  const merged = mergeCategorySplitLines(lines);
+  if (!merged.length) return null;
+  const abs = money(Math.abs(total));
+  const sum = money(merged.reduce((acc, line) => acc + line.amount, 0));
+  const diff = money(abs - sum);
+  if (Math.abs(diff) < 0.005) return merged;
+  const largest = merged.reduce((a, b) => (b.amount > a.amount ? b : a));
+  if (money(largest.amount + diff) <= 0) return null;
+  const adjusted = merged.map((line) =>
+    line === largest ? { category_id: line.category_id, amount: money(line.amount + diff) } : line
+  );
+  return categorySplitsValid(abs, adjusted) ? adjusted : null;
+}
+
+/** Główna koperta + splity paragonu z kategorii pozycji (null mapy → fallback). */
+export function categorizeLidlReceipt(
+  receipt: Pick<LidlReceipt, "items" | "total">,
+  itemCategories: Map<string, string> | null,
+  fallbackCategoryId: string | null
+): { mainCategoryId: string | null; splits: CategorySplitInput[] | null } {
+  if (!itemCategories) return { mainCategoryId: fallbackCategoryId, splits: null };
+  const lines: CategorySplitInput[] = [];
+  let allMatched = receipt.items.length > 0;
+  for (const item of receipt.items) {
+    const categoryId = itemCategories.get(item.name.trim());
+    if (!categoryId) {
+      allMatched = false;
+      continue;
+    }
+    lines.push({ category_id: categoryId, amount: item.amount });
+  }
+  if (!lines.length) return { mainCategoryId: fallbackCategoryId, splits: null };
+  // Splity tylko przy pełnym dopasowaniu — częściowe wrzuciłoby resztę paragonu
+  // do przypadkowej koperty. Główna kategoria = największa część.
+  const fitted = allMatched ? fitSplitsToTotal(lines, receipt.total) : null;
+  const pool = fitted ?? mergeCategorySplitLines(lines);
+  const main = pool.reduce((a, b) => (b.amount > a.amount ? b : a));
+  return {
+    mainCategoryId: main.category_id,
+    splits: fitted && fitted.length >= 2 ? fitted : null,
+  };
+}
+
 /** Ostatnia skategoryzowana transakcja "Lidl*" wyznacza kopertę nowych paragonów. */
 export async function lidlCategoryFromHistory(
   supabase: LidlSyncClient,
@@ -238,6 +314,8 @@ export async function syncLidlReceipts(options: {
 
   const categoryId = await lidlCategoryFromHistory(supabase, familyId);
 
+  // Faza 1: pobierz i sparsuj wszystkie nowe paragony.
+  const receipts: LidlReceipt[] = [];
   let firstDetail = true;
   for (const ticketId of newIds) {
     try {
@@ -251,8 +329,27 @@ export async function syncLidlReceipts(options: {
         result.errors.push(`Paragon ${ticketId}: nieznany format`);
         continue;
       }
+      receipts.push(receipt);
+    } catch (error) {
+      result.errors.push(
+        `Paragon ${ticketId}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
+      );
+    }
+  }
+
+  // Faza 2: zbiorcza kategoryzacja pozycji (jedno wywołanie LLM); null → historia.
+  const categories = await loadExpenseCategories(supabase, familyId);
+  const itemCategories = await categorizeLidlItemNames(
+    receipts.flatMap((receipt) => receipt.items.map((item) => item.name)),
+    categories
+  );
+
+  // Faza 3: zapis — paragon jako wydatek, pozycje jako splity kopert.
+  for (const receipt of receipts) {
+    try {
+      const { mainCategoryId, splits } = categorizeLidlReceipt(receipt, itemCategories, categoryId);
       const payload = {
-        ...buildLidlTransactionInput(receipt, accountId, categoryId),
+        ...buildLidlTransactionInput(receipt, accountId, mainCategoryId),
         family_id: familyId,
         added_by: userId,
         paid_by: userId,
@@ -267,10 +364,17 @@ export async function syncLidlReceipts(options: {
         payload
       );
       if (inserted.error || !inserted.data) {
-        result.errors.push(`Paragon ${ticketId}: ${inserted.error ?? "błąd zapisu"}`);
+        result.errors.push(`Paragon ${receipt.id}: ${inserted.error ?? "błąd zapisu"}`);
         continue;
       }
       const transactionId = inserted.data.id;
+      if (splits && typeof transactionId === "string") {
+        const splitWrite = await replaceCategorySplits(supabase, familyId, transactionId, splits);
+        if (splitWrite.error) {
+          // Transakcja ma już główną kopertę — brak splitów nie blokuje importu.
+          console.warn(`[lidl-sync] splity paragonu ${receipt.id}: ${splitWrite.error}`);
+        }
+      }
       const dedupe = await supabase.from("imported_receipts").insert({
         family_id: familyId,
         provider: LIDL_PROVIDER,
@@ -278,13 +382,13 @@ export async function syncLidlReceipts(options: {
         transaction_id: typeof transactionId === "string" ? transactionId : null,
       });
       if (dedupe.error) {
-        result.errors.push(`Paragon ${ticketId}: zapis deduplikacji — ${dedupe.error.message}`);
+        result.errors.push(`Paragon ${receipt.id}: zapis deduplikacji — ${dedupe.error.message}`);
         continue;
       }
       result.imported += 1;
     } catch (error) {
       result.errors.push(
-        `Paragon ${ticketId}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
+        `Paragon ${receipt.id}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
       );
     }
   }
