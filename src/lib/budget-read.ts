@@ -622,7 +622,12 @@ export function attachRestMonthTotals(
       expenseIds.has(normalizeBudgetId(tx.category_id));
     if (expenseRefund) {
       spendByMonth.set(key, (spendByMonth.get(key) ?? 0) - amount);
-    } else if (amount > 0 && !creditRefund && !(account && isLiabilityAccountType(account.type))) {
+    } else if (
+      amount > 0 &&
+      !creditRefund &&
+      !isBalanceAdjustmentTx(tx) &&
+      !(account && isLiabilityAccountType(account.type))
+    ) {
       incomeByMonth.set(key, (incomeByMonth.get(key) ?? 0) + amount);
     } else if (creditRefund) {
       spendByMonth.set(key, (spendByMonth.get(key) ?? 0) - amount);

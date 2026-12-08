@@ -872,6 +872,40 @@ describe("attachRestMonthTotals", () => {
     expect(next.income).toEqual([{ year: 2026, month: 9, amount: 1000 }]);
   });
 
+  it("does not count a balance adjustment as income or spending", () => {
+    const empty = core({
+      income: [],
+      spending: [],
+      uncategorized: [],
+      activityMap: activityMapFromAggregates([]),
+    });
+    const next = attachRestMonthTotals(empty, [
+      {
+        account_id: "checking",
+        category_id: null,
+        amount: 6258.09,
+        date: "2026-12-05",
+        payee: "Korekta salda",
+      },
+      {
+        account_id: "checking",
+        category_id: null,
+        amount: -120,
+        date: "2026-12-06",
+        payee: "Korekta salda",
+      },
+      {
+        account_id: "checking",
+        category_id: null,
+        amount: 5000,
+        date: "2026-12-01",
+        payee: "Pracodawca",
+      },
+    ]);
+    expect(next.income).toEqual([{ year: 2026, month: 12, amount: 5000 }]);
+    expect(next.spending).toEqual([]);
+  });
+
   it("does not count a padded opening-balance payee as uncategorized", () => {
     const empty = core({
       income: [],

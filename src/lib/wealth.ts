@@ -186,11 +186,8 @@ export function monthCashActual(
     if (isTransferTx(tx) || isOpeningBalanceTx(tx)) continue;
     const account = accounts.find((a) => a.id === tx.account_id);
     if (account && !isOnBudget(account)) continue;
-    if (isBalanceAdjustmentTx(tx)) {
-      const adjustment = Number(tx.amount);
-      if (adjustment > 0 && account?.type !== "credit") income = money(income + adjustment);
-      continue;
-    }
+    // Korekta salda moves the balance; it is never income or spending.
+    if (isBalanceAdjustmentTx(tx)) continue;
     const amount = Number(tx.amount);
     if (account?.type === "credit") {
       const spent = contributionToSpending(tx, accounts, categories);

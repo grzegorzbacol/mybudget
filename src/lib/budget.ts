@@ -146,6 +146,7 @@ export function isIncomeToReadyToAssign(
   categories: CategoryRef[] = []
 ): boolean {
   if (Number(tx.amount) <= 0 || isTransferTx(tx)) return false;
+  if (isBalanceAdjustmentTx(tx)) return false;
   if (isExpenseCategoryRefund(tx, accounts, categories)) return false;
   if (accounts.length) {
     const account = accounts.find((row) => normalizeBudgetId(row.id) === normalizeBudgetId(tx.account_id));

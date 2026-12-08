@@ -293,7 +293,7 @@ SELECT json_build_object(
     SELECT json_agg(x) FROM (
       SELECT year, month, SUM(amount)::float8 AS amount
       FROM ledger
-      WHERE amount > 0${kind === "full" ? " AND NOT (is_adjustment AND account_type = 'credit')" : ""}
+      WHERE amount > 0 AND NOT is_adjustment
       GROUP BY 1, 2
     ) x
   ), '[]'::json),
@@ -415,11 +415,11 @@ function dailyActualsSql(pred: FamilyPred, kind: SnapshotKind): string {
     kind === "full"
       ? `t.amount > 0 AND bc.id IS NOT NULL AND NOT ${incomeCategorySql} AND NOT ${paymentCategorySql} AND COALESCE(a.type, '') <> 'credit' AND NOT ${sqlOpeningBalanceExpr("t")}`
       : `t.amount > 0 AND bc.id IS NOT NULL AND NOT ${incomeCategorySql} AND NOT ${paymentCategorySql} AND NOT ${sqlOpeningBalanceExpr("t")}`;
+  const adjustment = sqlBalanceAdjustmentExpr("t");
   const actualIn =
     kind === "full"
-      ? `SUM(CASE WHEN t.amount > 0 AND COALESCE(a.type, '') <> 'credit' AND NOT (${expenseRefundSql}) THEN t.amount ELSE 0 END)::float8`
-      : `SUM(CASE WHEN t.amount > 0 AND NOT (${expenseRefundSql}) THEN t.amount ELSE 0 END)::float8`;
-  const adjustment = sqlBalanceAdjustmentExpr("t");
+      ? `SUM(CASE WHEN t.amount > 0 AND COALESCE(a.type, '') <> 'credit' AND NOT ${adjustment} AND NOT (${expenseRefundSql}) THEN t.amount ELSE 0 END)::float8`
+      : `SUM(CASE WHEN t.amount > 0 AND NOT ${adjustment} AND NOT (${expenseRefundSql}) THEN t.amount ELSE 0 END)::float8`;
   const actualOut =
     kind === "full"
       ? `SUM(CASE

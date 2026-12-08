@@ -233,7 +233,8 @@ describe("October 2026 card balance", () => {
     expect(debtRow?.activity).toBe(0);
     expect(debtRow?.available).toBe(0);
     expect(october.readyToAssign).toBe(READY);
-    expect(october.incomeThisMonth).toBe(CASH_ADJUSTMENT);
+    // Korekta salda moves the balance; it is not income.
+    expect(october.incomeThisMonth).toBe(0);
     expect(october.uncategorizedCount).toBe(0);
     expect(creditCardRowStatus(october.creditCards![0])).toContain(formatCurrency(OCTOBER_DEBT));
     expect(creditCardRowStatus(october.creditCards![0])).toContain(`Brakuje ${formatCurrency(OCTOBER_SHORTFALL)}`);
@@ -258,9 +259,9 @@ describe("October 2026 card balance", () => {
     expect(contributionToSpending(cardAdjustment, world.accounts)).toBe(0);
     expect(contributionToSpending(cashAdjustment, world.accounts)).toBe(0);
     expect(isIncomeToReadyToAssign(cardAdjustment, world.accounts)).toBe(false);
-    expect(isIncomeToReadyToAssign(cashAdjustment, world.accounts)).toBe(true);
+    expect(isIncomeToReadyToAssign(cashAdjustment, world.accounts)).toBe(false);
     expect(uncategorizedExpenses(world.txs, 2026, 10, world.accounts)).toHaveLength(0);
-    expect(monthCashActual(world.txs, world.accounts, 2026, 10).income).toBe(CASH_ADJUSTMENT);
+    expect(monthCashActual(world.txs, world.accounts, 2026, 10).income).toBe(0);
     expect(monthCashActual(world.txs, world.accounts, 2026, 10).spending).toBe(0);
 
     const withoutCardAdjustment = octoberLedger({ includeCardAdjustment: false });
