@@ -11,6 +11,7 @@ import {
 } from "./lidl-plus";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
 import { money } from "./money";
+import { insertRowWithSchemaRepair } from "./schema-write";
 
 type QueryError = { message: string } | null;
 type QueryResult = { data: unknown; error: QueryError };
@@ -256,12 +257,20 @@ export async function syncLidlReceipts(options: {
         added_by: userId,
         paid_by: userId,
       };
-      const inserted = await supabase.from("transactions").insert(payload).select("id").single();
+      // Jak POST /api/transactions: naprawia schemat/cache PostgREST (DDL + NOTIFY)
+      // i w ostateczności zapisuje bez opcjonalnych kolumn (paid_by itd.).
+      const inserted = await insertRowWithSchemaRepair(
+        async (row) => {
+          const once = await supabase.from("transactions").insert(row).select("id").single();
+          return { data: once.data as { id?: unknown } | null, error: once.error };
+        },
+        payload
+      );
       if (inserted.error || !inserted.data) {
-        result.errors.push(`Paragon ${ticketId}: ${inserted.error?.message ?? "błąd zapisu"}`);
+        result.errors.push(`Paragon ${ticketId}: ${inserted.error ?? "błąd zapisu"}`);
         continue;
       }
-      const transactionId = (inserted.data as { id?: unknown }).id;
+      const transactionId = inserted.data.id;
       const dedupe = await supabase.from("imported_receipts").insert({
         family_id: familyId,
         provider: LIDL_PROVIDER,
