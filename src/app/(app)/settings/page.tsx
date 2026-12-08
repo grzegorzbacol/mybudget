@@ -16,6 +16,7 @@ import Link from "next/link";
 import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton";
 import { ImportDuplicatesButton } from "@/components/transactions/ImportDuplicatesButton";
 import { EnvelopesSettings } from "@/components/settings/EnvelopesSettings";
+import { BankIntegrationSettings } from "@/components/settings/BankIntegrationSettings";
 import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
 import { ResetDataSettings } from "@/components/settings/ResetDataSettings";
 import { StartDateSettings } from "@/components/settings/StartDateSettings";
@@ -172,6 +173,8 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      <BankIntegrationSettings />
+
       <LidlIntegrationSettings />
 
       <Card>
@@ -180,8 +183,8 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>
-            Żywe połączenie z mBank (PSD2 / AIS, np. GoCardless, Enable Banking, Kontomatik) nie jest w tej wersji —
-            wymaga zgody banku i agregatora. Teraz: eksport CSV z mBank/PKO/ING albo plik OFX, potem Import na ekranie Transakcje.
+            Ręczny zapas dla automatu powyżej: eksport CSV z mBank/PKO/ING albo plik OFX, potem Import na
+            ekranie Transakcje.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>

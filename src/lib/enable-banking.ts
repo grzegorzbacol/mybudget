@@ -1,0 +1,364 @@
+import { createSign, createHash, randomUUID } from "node:crypto";
+import { money } from "./money";
+
+export const ENABLE_BANKING_PROVIDER = "enable_banking";
+export const ENABLE_BANKING_API = "https://api.enablebanking.com";
+
+/** mBank pozwala wnioskować o zgodę do 180 dni; nie prosimy o więcej. */
+export const MAX_CONSENT_SECONDS = 180 * 24 * 3600;
+
+// ---------------------------------------------------------------------------
+// Konfiguracja aplikacji (rejestrowana raz w Control Panelu Enable Banking).
+// ---------------------------------------------------------------------------
+
+export type EnableBankingConfig = { appId: string; privateKey: string };
+
+export function getEnableBankingConfig(env: NodeJS.ProcessEnv = process.env): EnableBankingConfig | null {
+  const appId = env.ENABLE_BANKING_APP_ID?.trim();
+  let privateKey = env.ENABLE_BANKING_PRIVATE_KEY;
+  if (!appId || !privateKey) return null;
+  // Coolify/compose często przechowuje PEM z dosłownym "\n".
+  privateKey = privateKey.replace(/\\n/g, "\n").trim();
+  if (!privateKey.includes("-----BEGIN")) {
+    // Alternatywnie: PEM zakodowany base64 (bez nagłówka).
+    try {
+      const decoded = Buffer.from(privateKey, "base64").toString("utf8");
+      if (decoded.includes("-----BEGIN")) privateKey = decoded;
+    } catch {
+      /* zostaje jak było — błąd wyjdzie przy podpisie */
+    }
+  }
+  return { appId, privateKey };
+}
+
+function base64url(input: string | Buffer): string {
+  return Buffer.from(input).toString("base64url");
+}
+
+/** JWT RS256 zgodny z wymaganiami Enable Banking (kid = application id). */
+export function signEnableBankingJwt(config: EnableBankingConfig, now: Date = new Date()): string {
+  const iat = Math.floor(now.getTime() / 1000);
+  const header = { typ: "JWT", alg: "RS256", kid: config.appId };
+  const payload = { iss: "enablebanking.com", aud: "api.enablebanking.com", iat, exp: iat + 3600 };
+  const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
+  const signature = createSign("RSA-SHA256").update(signingInput).sign(config.privateKey);
+  return `${signingInput}.${signature.toString("base64url")}`;
+}
+
+// ---------------------------------------------------------------------------
+// Niskopoziomowy klient HTTP.
+// ---------------------------------------------------------------------------
+
+export class EnableBankingError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function ebFetch(
+  config: EnableBankingConfig,
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+  fetchImpl: typeof fetch = fetch
+): Promise<unknown> {
+  const res = await fetchImpl(`${ENABLE_BANKING_API}${path}`, {
+    method: init.method ?? "GET",
+    headers: {
+      Authorization: `Bearer ${signEnableBankingJwt(config)}`,
+      ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const detail =
+      data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string"
+        ? (data as { message: string }).message
+        : text.slice(0, 300);
+    throw new EnableBankingError(`Enable Banking: HTTP ${res.status} ${detail}`, res.status);
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Endpointy.
+// ---------------------------------------------------------------------------
+
+export type EbAspsp = { name: string; country: string; maximumConsentValidity: number | null };
+
+export async function listAspsps(
+  config: EnableBankingConfig,
+  country: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<EbAspsp[]> {
+  const data = await ebFetch(config, `/aspsps?country=${encodeURIComponent(country)}`, {}, fetchImpl);
+  const rows = (data as { aspsps?: unknown })?.aspsps;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((row) => row as { name?: unknown; country?: unknown; maximum_consent_validity?: unknown })
+    .filter((row): row is { name: string; country: string; maximum_consent_validity?: unknown } =>
+      typeof row.name === "string" && typeof row.country === "string"
+    )
+    .map((row) => ({
+      name: row.name,
+      country: row.country,
+      maximumConsentValidity:
+        typeof row.maximum_consent_validity === "number" && Number.isFinite(row.maximum_consent_validity)
+          ? row.maximum_consent_validity
+          : null,
+    }));
+}
+
+/** valid_until: min(180 dni, maximum_consent_validity banku), RFC3339. */
+export function consentValidUntil(maximumConsentValidity: number | null, now: Date = new Date()): string {
+  const seconds = Math.min(
+    MAX_CONSENT_SECONDS,
+    maximumConsentValidity && maximumConsentValidity > 0 ? maximumConsentValidity : MAX_CONSENT_SECONDS
+  );
+  return new Date(now.getTime() + seconds * 1000).toISOString();
+}
+
+export async function startAuthorization(
+  config: EnableBankingConfig,
+  input: {
+    aspspName: string;
+    aspspCountry: string;
+    redirectUrl: string;
+    state: string;
+    validUntil: string;
+  },
+  fetchImpl: typeof fetch = fetch
+): Promise<{ url: string; authorizationId: string | null }> {
+  const data = await ebFetch(
+    config,
+    "/auth",
+    {
+      method: "POST",
+      body: {
+        access: { valid_until: input.validUntil },
+        aspsp: { name: input.aspspName, country: input.aspspCountry },
+        state: input.state,
+        redirect_url: input.redirectUrl,
+        psu_type: "personal",
+        language: "pl",
+      },
+    },
+    fetchImpl
+  );
+  const row = data as { url?: unknown; authorization_id?: unknown };
+  if (typeof row?.url !== "string" || !row.url) {
+    throw new EnableBankingError("Enable Banking: brak adresu autoryzacji w odpowiedzi", 502);
+  }
+  return {
+    url: row.url,
+    authorizationId: typeof row.authorization_id === "string" ? row.authorization_id : null,
+  };
+}
+
+export type EbAccount = {
+  uid: string;
+  iban: string | null;
+  name: string | null;
+  currency: string | null;
+};
+
+function parseAccount(raw: unknown): EbAccount | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as {
+    uid?: unknown;
+    name?: unknown;
+    currency?: unknown;
+    account_id?: unknown;
+    iban?: unknown;
+    product?: unknown;
+  };
+  if (typeof row.uid !== "string" || !row.uid) return null;
+  const nestedIban =
+    row.account_id && typeof row.account_id === "object"
+      ? (row.account_id as { iban?: unknown }).iban
+      : undefined;
+  const iban = typeof nestedIban === "string" ? nestedIban : typeof row.iban === "string" ? row.iban : null;
+  const name =
+    typeof row.name === "string" && row.name
+      ? row.name
+      : typeof row.product === "string" && row.product
+        ? row.product
+        : null;
+  return {
+    uid: row.uid,
+    iban,
+    name,
+    currency: typeof row.currency === "string" ? row.currency : null,
+  };
+}
+
+export type EbSession = { sessionId: string; accounts: EbAccount[]; validUntil: string | null };
+
+export async function createSession(
+  config: EnableBankingConfig,
+  code: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<EbSession> {
+  const data = await ebFetch(config, "/sessions", { method: "POST", body: { code } }, fetchImpl);
+  const row = data as { session_id?: unknown; accounts?: unknown; access?: unknown };
+  if (typeof row?.session_id !== "string" || !row.session_id) {
+    throw new EnableBankingError("Enable Banking: brak session_id w odpowiedzi", 502);
+  }
+  const accounts = (Array.isArray(row.accounts) ? row.accounts : [])
+    .map(parseAccount)
+    .filter((account): account is EbAccount => account !== null);
+  const validUntil =
+    row.access && typeof row.access === "object" && typeof (row.access as { valid_until?: unknown }).valid_until === "string"
+      ? ((row.access as { valid_until: string }).valid_until)
+      : null;
+  return { sessionId: row.session_id, accounts, validUntil };
+}
+
+// ---------------------------------------------------------------------------
+// Transakcje.
+// ---------------------------------------------------------------------------
+
+export type EbTransaction = {
+  externalId: string;
+  /** Ujemna = wydatek, dodatnia = wpływ (konwencja MyBudget). */
+  amount: number;
+  currency: string | null;
+  date: string;
+  payee: string;
+  memo: string | null;
+  booked: boolean;
+};
+
+type RawTransaction = {
+  entry_reference?: unknown;
+  transaction_amount?: unknown;
+  credit_debit_indicator?: unknown;
+  status?: unknown;
+  booking_date?: unknown;
+  value_date?: unknown;
+  transaction_date?: unknown;
+  creditor?: unknown;
+  debtor?: unknown;
+  remittance_information?: unknown;
+  note?: unknown;
+};
+
+function partyName(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object") return null;
+  const name = (raw as { name?: unknown }).name;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
+}
+
+function remittanceText(raw: unknown): string | null {
+  if (typeof raw === "string") return raw.trim() || null;
+  if (Array.isArray(raw)) {
+    const joined = raw
+      .filter((line): line is string => typeof line === "string")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join(" · ");
+    return joined || null;
+  }
+  return null;
+}
+
+/** Deterministyczny zapasowy identyfikator, gdy bank nie daje entry_reference. */
+export function fallbackExternalId(parts: {
+  date: string;
+  amount: number;
+  payee: string;
+  memo: string | null;
+}): string {
+  const hash = createHash("sha256")
+    .update(`${parts.date}|${parts.amount.toFixed(2)}|${parts.payee}|${parts.memo ?? ""}`)
+    .digest("hex");
+  return `h:${hash.slice(0, 32)}`;
+}
+
+/** Mapuje transakcję Enable Banking (model STET) na wiersz MyBudget. */
+export function parseEbTransaction(raw: unknown): EbTransaction | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as RawTransaction;
+
+  const amountRaw =
+    row.transaction_amount && typeof row.transaction_amount === "object"
+      ? (row.transaction_amount as { amount?: unknown; currency?: unknown })
+      : null;
+  const amountValue = amountRaw ? Number(amountRaw.amount) : NaN;
+  if (!Number.isFinite(amountValue) || amountValue === 0) return null;
+
+  const indicator = typeof row.credit_debit_indicator === "string" ? row.credit_debit_indicator : "";
+  // DBIT = obciążenie (wydatek), CRDT = uznanie (wpływ).
+  const signed = indicator === "DBIT" ? -Math.abs(amountValue) : Math.abs(amountValue);
+
+  const date = [row.booking_date, row.transaction_date, row.value_date].find(
+    (value): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)
+  );
+  if (!date) return null;
+
+  const memo = remittanceText(row.remittance_information) ?? (typeof row.note === "string" ? row.note.trim() || null : null);
+  const counterparty = signed < 0 ? partyName(row.creditor) : partyName(row.debtor);
+  const payee = counterparty ?? memo?.slice(0, 80) ?? "mBank";
+
+  const status = typeof row.status === "string" ? row.status : "BOOK";
+  const normalizedDate = date.slice(0, 10);
+  const normalizedAmount = money(signed);
+  const entryReference =
+    typeof row.entry_reference === "string" && row.entry_reference.trim() ? row.entry_reference.trim() : null;
+
+  return {
+    externalId:
+      entryReference ??
+      fallbackExternalId({ date: normalizedDate, amount: normalizedAmount, payee, memo: memo ?? null }),
+    amount: normalizedAmount,
+    currency: amountRaw && typeof amountRaw.currency === "string" ? amountRaw.currency : null,
+    date: normalizedDate,
+    payee: payee.slice(0, 120),
+    memo: memo ? memo.slice(0, 500) : null,
+    booked: status === "BOOK",
+  };
+}
+
+const MAX_TRANSACTION_PAGES = 20;
+
+export async function fetchAccountTransactions(
+  config: EnableBankingConfig,
+  accountUid: string,
+  dateFrom: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<EbTransaction[]> {
+  const out: EbTransaction[] = [];
+  let continuationKey: string | null = null;
+  for (let page = 0; page < MAX_TRANSACTION_PAGES; page += 1) {
+    const params = new URLSearchParams({ date_from: dateFrom });
+    if (continuationKey) params.set("continuation_key", continuationKey);
+    const data = await ebFetch(
+      config,
+      `/accounts/${encodeURIComponent(accountUid)}/transactions?${params.toString()}`,
+      {},
+      fetchImpl
+    );
+    const row = data as { transactions?: unknown; continuation_key?: unknown };
+    const rawRows = Array.isArray(row?.transactions) ? row.transactions : [];
+    for (const rawTx of rawRows) {
+      const parsed = parseEbTransaction(rawTx);
+      if (parsed && parsed.booked) out.push(parsed);
+    }
+    continuationKey =
+      typeof row?.continuation_key === "string" && row.continuation_key ? row.continuation_key : null;
+    if (!continuationKey) break;
+  }
+  return out;
+}
+
+export function newAuthState(): string {
+  return randomUUID();
+}

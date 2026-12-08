@@ -1,0 +1,104 @@
+import { NextResponse } from "next/server";
+import { getAuthContext } from "@/lib/api-helpers";
+import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  isBankSyncFresh,
+  loadBankIntegration,
+  syncAllBankIntegrations,
+  syncBankTransactions,
+  type BankSyncClient,
+} from "@/lib/enable-banking-sync";
+
+export const maxDuration = 300;
+export const dynamic = "force-dynamic";
+
+/**
+ * Dwa tryby, jak /api/integrations/lidl/sync:
+ * - cron: `Authorization: Bearer ${SETUP_SECRET}` — service role, wszystkie rodziny;
+ * - sesja: zalogowany członek rodziny, opcjonalne body { staleHours } dla cichej synchronizacji.
+ */
+export async function POST(request: Request) {
+  const secret = process.env.SETUP_SECRET;
+  const auth = request.headers.get("authorization");
+  if (secret && auth === `Bearer ${secret}`) {
+    return cronSync();
+  }
+
+  const ctx = await getAuthContext();
+  if ("error" in ctx) {
+    return NextResponse.json({ error: ctx.error }, { status: ctx.status });
+  }
+  const supabase = ctx.supabase as unknown as BankSyncClient;
+
+  const body = await readBody(request);
+  const staleHours = readStaleHours(body);
+  if (staleHours !== null) {
+    const loaded = await loadBankIntegration(supabase, ctx.family.id);
+    const integration = "integration" in loaded ? loaded.integration : null;
+    if (!integration?.credentials.session_id) {
+      return NextResponse.json({ skipped: true, reason: "not_configured", imported: 0 });
+    }
+    if (isBankSyncFresh(integration.lastSyncAt, staleHours)) {
+      return NextResponse.json({ skipped: true, reason: "fresh", imported: 0 });
+    }
+  }
+
+  const result = await syncBankTransactions({
+    supabase,
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+  });
+
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error, code: result.code ?? null }, { status: result.status });
+  }
+
+  if (result.imported > 0) {
+    invalidateFamilyBudgetCache(ctx.family.id);
+  }
+  return NextResponse.json(result);
+}
+
+async function readBody(request: Request): Promise<{ staleHours?: unknown }> {
+  try {
+    return (await request.json()) as { staleHours?: unknown };
+  } catch {
+    return {};
+  }
+}
+
+function readStaleHours(body: { staleHours?: unknown }): number | null {
+  const value = body?.staleHours;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+async function cronSync() {
+  const admin = createAdminClient() as unknown as BankSyncClient;
+  const outcome = await syncAllBankIntegrations({ supabase: admin });
+  if ("error" in outcome) {
+    return NextResponse.json({ error: outcome.error }, { status: 500 });
+  }
+
+  let imported = 0;
+  let errors = 0;
+  for (const family of outcome.families) {
+    if ("error" in family.result) {
+      errors += 1;
+      continue;
+    }
+    if (family.result.imported > 0) {
+      imported += family.result.imported;
+      invalidateFamilyBudgetCache(family.familyId);
+    }
+    errors += family.result.errors.length;
+  }
+
+  return NextResponse.json({
+    ok: true,
+    familiesSynced: outcome.families.length,
+    imported,
+    errors,
+    families: outcome.families,
+  });
+}

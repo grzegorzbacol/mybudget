@@ -199,6 +199,35 @@ else
   echo "Lidl Plus auto-sync loop disabled (SETUP_SECRET unset or LIDL_SYNC_DISABLED=1)."
 fi
 
+# Automatyczna synchronizacja banku (Enable Banking): pętla w tle woła tryb cron
+# POST /api/integrations/enablebanking/sync z Bearer SETUP_SECRET.
+# Wyłączenie: BANK_SYNC_DISABLED=1. Interwał: BANK_SYNC_INTERVAL_HOURS (domyślnie 24).
+if [ -n "${SETUP_SECRET:-}" ] && [ "${BANK_SYNC_DISABLED:-0}" != "1" ]; then
+  bank_hours="${BANK_SYNC_INTERVAL_HOURS:-24}"
+  echo "Starting bank (Enable Banking) auto-sync loop (every ${bank_hours}h)..."
+  (
+    # Daj serwerowi czas na start; przesunięcie względem pętli Lidla.
+    sleep 180
+    while :; do
+      node -e '
+const port = process.env.PORT || 3000;
+fetch(`http://127.0.0.1:${port}/api/integrations/enablebanking/sync`, {
+  method: "POST",
+  headers: { authorization: `Bearer ${process.env.SETUP_SECRET}` },
+})
+  .then(async (res) => {
+    const text = await res.text();
+    console.log(`[bank-sync] HTTP ${res.status} ${text.slice(0, 500)}`);
+  })
+  .catch((err) => console.error(`[bank-sync] ${err.message}`));
+' || true
+      sleep $(( bank_hours * 3600 ))
+    done
+  ) &
+else
+  echo "Bank auto-sync loop disabled (SETUP_SECRET unset or BANK_SYNC_DISABLED=1)."
+fi
+
 # Bind then open a pg client in this Node process before Coolify routes users.
 # A TCP-only healthcheck would otherwise send the first /api/cashflow at a cold pool.
 node server.js &

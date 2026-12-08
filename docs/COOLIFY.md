@@ -38,9 +38,13 @@ W Coolify → **Environment Variables** ustaw jako **Build Variable** (dostępne
 | `DATABASE_URL` | Połączenie aplikacji / PostgREST. Live: rola **`postgres` z `rolsuper=f`** — **nie** jest właścicielem `transactions` (INSERT/UPDATE działają). |
 | `DATABASE_OWNER_URL` albo `SUPABASE_DB_URL` | **Właściciel** tabel: **`supabase_admin`** na tej samej bazie. Wymagane do `ALTER TABLE`. App spróbuje też `SET ROLE supabase_admin`. |
 | `GIT_COMMIT` | SHA commita w `GET /api/health` (`revision` / `gitSha`). Coolify może też wstrzyknąć `SOURCE_COMMIT` przy buildzie. |
-| `SETUP_SECRET` | Sekret Bearer dla `POST /api/setup/migrate` **i** trybu cron `POST /api/integrations/lidl/sync`. Bez niego pętla auto-sync Lidl Plus nie startuje. |
+| `SETUP_SECRET` | Sekret Bearer dla `POST /api/setup/migrate` **i** trybów cron `POST /api/integrations/lidl/sync` oraz `POST /api/integrations/enablebanking/sync`. Bez niego pętle auto-sync nie startują. |
 | `LIDL_SYNC_INTERVAL_HOURS` | Opcjonalnie: co ile godzin pętla w kontenerze synchronizuje paragony Lidl Plus (domyślnie `6`). |
 | `LIDL_SYNC_DISABLED` | Opcjonalnie: `1` wyłącza pętlę auto-sync (ręczny przycisk w Ustawieniach dalej działa). |
+| `ENABLE_BANKING_APP_ID` | Application ID z Control Panelu Enable Banking — automatyczny import transakcji z banku (zob. `docs/ENABLE_BANKING.md`). |
+| `ENABLE_BANKING_PRIVATE_KEY` | Klucz prywatny PEM aplikacji Enable Banking (z `\n` albo base64). |
+| `BANK_SYNC_INTERVAL_HOURS` | Opcjonalnie: co ile godzin pętla synchronizuje transakcje bankowe (domyślnie `24`). |
+| `BANK_SYNC_DISABLED` | Opcjonalnie: `1` wyłącza pętlę bankową (ręczny przycisk w Ustawieniach dalej działa). |
 
 ### Automatyczna synchronizacja Lidl Plus
 
