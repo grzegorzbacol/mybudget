@@ -360,11 +360,13 @@ async function loadCoreUncached(
   const sql = await tryQueryFamilyBudgetSql(familyId, process.env, { deadlineAt: options?.deadlineAt });
   if (sql.payload) {
     let core = coreFromSql(sql.payload);
-    if (!core.categories.length) {
-      const recovered = await fetchFamilyCategories(supabase, familyId);
+    {
+      const base = core.categories.length
+        ? core.categories
+        : (await fetchFamilyCategories(supabase, familyId)).data;
       core = {
         ...core,
-        categories: await ensureFamilyCategories(supabase, familyId, recovered.data),
+        categories: await ensureFamilyCategories(supabase, familyId, base),
       };
     }
     return finishCreditCardBudget(supabase, familyId, core, {
@@ -395,9 +397,11 @@ async function loadCoreUncached(
   let core = restLag
     ? { ...loaded.core, schemaLag: loaded.core.schemaLag ? `${loaded.core.schemaLag} ${restLag}` : restLag }
     : loaded.core;
-  if (!core.categories.length) {
-    const recovered = await fetchFamilyCategories(supabase, familyId);
-    core = { ...core, categories: await ensureFamilyCategories(supabase, familyId, recovered.data) };
+  {
+    const base = core.categories.length
+      ? core.categories
+      : (await fetchFamilyCategories(supabase, familyId)).data;
+    core = { ...core, categories: await ensureFamilyCategories(supabase, familyId, base) };
   }
   return finishCreditCardBudget(supabase, familyId, core, {
     transactions: loaded.transactions,

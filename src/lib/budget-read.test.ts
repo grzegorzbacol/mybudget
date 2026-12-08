@@ -738,7 +738,10 @@ describe("loadFamilyBudgetCore cashflow path", () => {
     const from = vi.fn((table: string) => {
       if (table === "budget_categories") {
         return thenable({
-          data: [{ id: "zyw", family_id: "fam-1", group_name: "Żywność", name: "Zakupy", icon: "🛒", color: "#f59e0b", sort_order: 0 }],
+          data: [
+            { id: "zyw", family_id: "fam-1", group_name: "Żywność", name: "Zakupy", icon: "🛒", color: "#f59e0b", sort_order: 0 },
+            { id: "wyn", family_id: "fam-1", group_name: "Przychody", name: "Wynagrodzenie", icon: "💰", color: "#16a34a", sort_order: 1, kind: "income" },
+          ],
           error: null,
         });
       }
@@ -754,7 +757,7 @@ describe("loadFamilyBudgetCore cashflow path", () => {
     const core = await loadFamilyBudgetCore({ from } as never, "fam-1", { allowRest: "unreachable" });
     expect(from).toHaveBeenCalled();
     expect(core.source).toBe("rest");
-    expect(core.categories).toHaveLength(1);
+    expect(core.categories).toHaveLength(2);
     expect(core.categories[0].name).toBe("Zakupy");
     expect(core.schemaLag).toMatch(/PostgREST/i);
   });
@@ -807,6 +810,16 @@ describe("loadFamilyBudgetCore cashflow path", () => {
           color: "#f59e0b",
           sort_order: 0,
           kind: "expense",
+        },
+        {
+          id: `${id}-income`,
+          family_id: "fam-1",
+          group_name: "Przychody",
+          name: "Wynagrodzenie",
+          icon: "💰",
+          color: "#16a34a",
+          sort_order: 1,
+          kind: "income",
         },
       ],
       allocations: [],
