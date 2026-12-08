@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   isLidlSyncFresh,
+  loadFamilyStartDate,
   pickLidlSyncUser,
   recategorizeLidlReceipts,
   syncAllLidlIntegrations,
@@ -81,6 +82,28 @@ describe("isLidlSyncFresh", () => {
     expect(isLidlSyncFresh("2026-12-07T06:00:00Z", 12, now)).toBe(true);
     expect(isLidlSyncFresh("2026-12-06T23:00:00Z", 12, now)).toBe(false);
     expect(isLidlSyncFresh("2026-12-07T00:00:00Z", 12, now)).toBe(false);
+  });
+});
+
+describe("loadFamilyStartDate", () => {
+  it("returns the family's start date", async () => {
+    const client = makeFakeClient((desc) =>
+      desc.table === "families"
+        ? { data: { start_date: "2026-12-08" }, error: null }
+        : { data: null, error: null }
+    );
+    expect(await loadFamilyStartDate(client, "fam-1")).toBe("2026-12-08");
+  });
+
+  it("is null when unset or when the column is missing", async () => {
+    const unset = makeFakeClient(() => ({ data: { start_date: null }, error: null }));
+    expect(await loadFamilyStartDate(unset, "fam-1")).toBeNull();
+
+    const missing = makeFakeClient(() => ({
+      data: null,
+      error: { message: "column families.start_date does not exist" },
+    }));
+    expect(await loadFamilyStartDate(missing, "fam-1")).toBeNull();
   });
 });
 

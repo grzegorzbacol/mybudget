@@ -23,9 +23,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const rows = parseBankFile(parsed.data.content);
+  let rows = parseBankFile(parsed.data.content);
   if (rows.length === 0) {
     return NextResponse.json({ error: "Nie znaleziono transakcji w pliku" }, { status: 400 });
+  }
+
+  // Data startu budżetu: transakcje sprzed niej pomijamy.
+  const startDate = ctx.family.start_date ?? null;
+  let skippedBeforeStart = 0;
+  if (startDate) {
+    const before = rows.length;
+    rows = rows.filter((row) => row.date >= startDate);
+    skippedBeforeStart = before - rows.length;
+  }
+  if (rows.length === 0) {
+    return NextResponse.json({
+      imported: 0,
+      updated: 0,
+      skipped: 0,
+      skipped_before_start: skippedBeforeStart,
+      transactions: [],
+    });
   }
 
   const { data: past } = await ctx.supabase
@@ -79,6 +97,7 @@ export async function POST(request: Request) {
       imported: 0,
       updated,
       skipped: plan.skipped,
+      skipped_before_start: skippedBeforeStart,
       transactions: [],
     });
   }
@@ -111,6 +130,7 @@ export async function POST(request: Request) {
     imported: created.data.length,
     updated,
     skipped: plan.skipped,
+    skipped_before_start: skippedBeforeStart,
     transactions: created.data,
   });
 }

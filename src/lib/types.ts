@@ -30,6 +30,8 @@ export interface Family {
   created_by: string | null;
   invite_code: string;
   currency: string;
+  /** Transakcje sprzed tej daty nie są importowane (bank, Lidl). */
+  start_date?: string | null;
   created_at: string;
 }
 

@@ -70,12 +70,14 @@ export function CsvImport({ defaultAccountId }: { defaultAccountId?: string }) {
 
       const imported = Number(data.imported) || 0;
       const updated = Number(data.updated) || 0;
+      const beforeStart = Number(data.skipped_before_start) || 0;
+      const startNote = beforeStart > 0 ? `, pominięto ${beforeStart} sprzed daty startu` : "";
       if (updated > 0 && imported > 0) {
-        toast.success(`Zaimportowano ${imported}, uzupełniono nazwy: ${updated}`);
+        toast.success(`Zaimportowano ${imported}, uzupełniono nazwy: ${updated}${startNote}`);
       } else if (updated > 0) {
-        toast.success(`Uzupełniono nazwy sklepów: ${updated}`);
+        toast.success(`Uzupełniono nazwy sklepów: ${updated}${startNote}`);
       } else {
-        toast.success(`Zaimportowano ${imported} transakcji`);
+        toast.success(`Zaimportowano ${imported} transakcji${startNote}`);
       }
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["budget"] });

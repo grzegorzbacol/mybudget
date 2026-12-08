@@ -17,6 +17,7 @@ import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton
 import { EnvelopesSettings } from "@/components/settings/EnvelopesSettings";
 import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
 import { ResetDataSettings } from "@/components/settings/ResetDataSettings";
+import { StartDateSettings } from "@/components/settings/StartDateSettings";
 
 export default function SettingsPage() {
   const { data: familyData } = useFamily();
@@ -150,6 +151,8 @@ export default function SettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {isOwner && <StartDateSettings />}
 
       <EnvelopesSettings />
 

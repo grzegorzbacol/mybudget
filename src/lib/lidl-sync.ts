@@ -5,6 +5,7 @@ import {
   fetchLidlTicketDetail,
   fetchLidlTicketPage,
   parseLidlCredentials,
+  parseLidlDate,
   parseLidlReceipt,
   refreshLidlTokens,
   type LidlReceipt,
@@ -107,6 +108,20 @@ export async function deleteLidlIntegration(
     .eq("family_id", familyId)
     .eq("provider", LIDL_PROVIDER);
   return error ? { error: error.message } : {};
+}
+
+/** Data startu budżetu: paragony sprzed niej nie są importowane. */
+export async function loadFamilyStartDate(
+  supabase: LidlSyncClient,
+  familyId: string
+): Promise<string | null> {
+  const { data } = await supabase
+    .from("families")
+    .select("start_date")
+    .eq("id", familyId)
+    .maybeSingle();
+  const value = (data as { start_date?: unknown } | null)?.start_date;
+  return typeof value === "string" && value ? value : null;
 }
 
 async function persistRotatedToken(
@@ -289,6 +304,17 @@ export async function syncLidlReceipts(options: {
   // Najnowsze najpierw: limit MAX_NEW_RECEIPTS ma obcinać najstarsze, nie najświeższe.
   summaries.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 
+  // Data startu budżetu: paragony sprzed niej pomijamy przed pobraniem szczegółów.
+  const startDate = await loadFamilyStartDate(supabase, familyId);
+  if (startDate) {
+    const before = summaries.length;
+    summaries = summaries.filter((row) => {
+      const day = parseLidlDate(row.date);
+      return !day || day >= startDate;
+    });
+    result.skipped += before - summaries.length;
+  }
+
   if (summaries.length === 0) {
     await touchLastSync(supabase, familyId);
     return result;
@@ -327,6 +353,11 @@ export async function syncLidlReceipts(options: {
       const receipt = parseLidlReceipt(rawDetail);
       if (!receipt) {
         result.errors.push(`Paragon ${ticketId}: nieznany format`);
+        continue;
+      }
+      // Lista mogła nie mieć daty — po sparsowaniu znamy ją na pewno.
+      if (startDate && receipt.date < startDate) {
+        result.skipped += 1;
         continue;
       }
       receipts.push(receipt);

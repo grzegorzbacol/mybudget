@@ -37,7 +37,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const inserts = rowsToImport(parsed.data.rows);
+  let inserts = rowsToImport(parsed.data.rows);
+
+  // Data startu budżetu: wiersze sprzed niej pomijamy (wpadają do `skipped`).
+  const startDate = ctx.family.start_date ?? null;
+  if (startDate) {
+    inserts = inserts.filter((row) => row.date >= startDate);
+  }
+
   const { ledger, spareChange } = partitionImportRows(inserts);
 
   let savings: { id: string; name: string; on_budget?: boolean | null } | null = null;
