@@ -88,6 +88,31 @@ export function LidlIntegrationSettings() {
     onError: (err) => toast.error(err.message),
   });
 
+  const recategorize = useMutation({
+    mutationFn: async () =>
+      readJson(
+        await fetch("/api/integrations/lidl/sync", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ recategorize: true }),
+        })
+      ),
+    onSuccess: (data: { updated: number; skipped: number; errors: string[] }) => {
+      if (data.updated > 0) {
+        toast.success(`Rozdzielono ${data.updated} paragonów po kopertach`);
+      } else {
+        toast.info("Wszystkie zaimportowane paragony są już rozdzielone");
+      }
+      if (data.errors?.length) {
+        const detail = data.errors[0] ? ` — ${data.errors[0].slice(0, 160)}` : "";
+        toast.warning(`Nie udało się rozdzielić ${data.errors.length}${detail}`, { duration: 15000 });
+      }
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["budget"] });
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
   const remove = useMutation({
     mutationFn: async () => readJson(await fetch("/api/integrations/lidl", { method: "DELETE" })),
     onSuccess: () => {
@@ -125,6 +150,13 @@ export function LidlIntegrationSettings() {
               <Button onClick={() => sync.mutate()} disabled={sync.isPending}>
                 <RefreshCw className={`mr-2 h-4 w-4 ${sync.isPending ? "animate-spin" : ""}`} />
                 {sync.isPending ? "Pobieranie paragonów…" : "Pobierz nowe paragony"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => recategorize.mutate()}
+                disabled={recategorize.isPending}
+              >
+                {recategorize.isPending ? "Rozdzielanie…" : "Rozdziel stare paragony"}
               </Button>
               <Button
                 variant="outline"

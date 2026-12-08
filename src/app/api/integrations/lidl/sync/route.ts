@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   isLidlSyncFresh,
   loadLidlIntegration,
+  recategorizeLidlReceipts,
   syncAllLidlIntegrations,
   syncLidlReceipts,
   type LidlSyncClient,
@@ -33,7 +34,21 @@ export async function POST(request: Request) {
   }
   const supabase = ctx.supabase as unknown as LidlSyncClient;
 
-  const staleHours = await readStaleHours(request);
+  const body = await readBody(request);
+
+  // Wsteczna kategoryzacja już zaimportowanych paragonów (przycisk w Ustawieniach).
+  if (body.recategorize === true) {
+    const outcome = await recategorizeLidlReceipts({ supabase, familyId: ctx.family.id });
+    if ("error" in outcome) {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+    }
+    if (outcome.updated > 0) {
+      invalidateFamilyBudgetCache(ctx.family.id);
+    }
+    return NextResponse.json(outcome);
+  }
+
+  const staleHours = readStaleHours(body);
   if (staleHours !== null) {
     const loaded = await loadLidlIntegration(supabase, ctx.family.id);
     const integration = "integration" in loaded ? loaded.integration : null;
@@ -61,14 +76,17 @@ export async function POST(request: Request) {
   return NextResponse.json(result);
 }
 
-async function readStaleHours(request: Request): Promise<number | null> {
+async function readBody(request: Request): Promise<{ staleHours?: unknown; recategorize?: unknown }> {
   try {
-    const body = (await request.json()) as { staleHours?: unknown };
-    const value = body?.staleHours;
-    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+    return (await request.json()) as { staleHours?: unknown; recategorize?: unknown };
   } catch {
-    return null;
+    return {};
   }
+}
+
+function readStaleHours(body: { staleHours?: unknown }): number | null {
+  const value = body?.staleHours;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 async function cronSync() {

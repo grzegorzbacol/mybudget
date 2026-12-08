@@ -402,6 +402,149 @@ export async function syncLidlReceipts(options: {
   return result;
 }
 
+export type LidlRecategorizeResult = {
+  updated: number;
+  skipped: number;
+  errors: string[];
+};
+
+/**
+ * Wsteczna kategoryzacja już zaimportowanych paragonów: pobiera ich szczegóły
+ * z Lidla po external_id z imported_receipts, kategoryzuje pozycje LLM-em i
+ * dopisuje splity kopert + główną kategorię do istniejących transakcji.
+ * Pomija transakcje, które już mają splity. Kwot, dat i notatek nie rusza.
+ */
+export async function recategorizeLidlReceipts(options: {
+  supabase: LidlSyncClient;
+  familyId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<LidlRecategorizeResult | { error: string; status: number }> {
+  const { supabase, familyId } = options;
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  const loaded = await loadLidlIntegration(supabase, familyId);
+  if ("error" in loaded && loaded.error) return { error: loaded.error, status: 500 };
+  const integration = "integration" in loaded ? loaded.integration : null;
+  if (!integration?.credentials) {
+    return { error: "Integracja Lidl Plus nie jest skonfigurowana", status: 400 };
+  }
+  const { credentials } = integration;
+  const country = credentials.country ?? LIDL_DEFAULT_COUNTRY;
+  const language = credentials.language ?? LIDL_DEFAULT_LANGUAGE;
+
+  const { data: importedRows } = await supabase
+    .from("imported_receipts")
+    .select("external_id, transaction_id")
+    .eq("family_id", familyId)
+    .eq("provider", LIDL_PROVIDER);
+  const imported = (Array.isArray(importedRows) ? importedRows : [])
+    .map((row) => row as { external_id?: unknown; transaction_id?: unknown })
+    .filter(
+      (row): row is { external_id: string; transaction_id: string } =>
+        typeof row.external_id === "string" && typeof row.transaction_id === "string"
+    );
+  const result: LidlRecategorizeResult = { updated: 0, skipped: 0, errors: [] };
+  if (imported.length === 0) return result;
+
+  const { data: splitRows } = await supabase
+    .from("transaction_category_splits")
+    .select("transaction_id")
+    .eq("family_id", familyId)
+    .in(
+      "transaction_id",
+      imported.map((row) => row.transaction_id)
+    );
+  const withSplits = new Set(
+    (Array.isArray(splitRows) ? splitRows : []).map((row) =>
+      String((row as { transaction_id?: unknown }).transaction_id)
+    )
+  );
+  const pending = imported.filter((row) => !withSplits.has(row.transaction_id));
+  result.skipped = imported.length - pending.length;
+  if (pending.length === 0) return result;
+
+  const categories = await loadExpenseCategories(supabase, familyId);
+  if (categories.length === 0) {
+    return { error: "Brak kopert wydatkowych — najpierw utwórz kategorie budżetu", status: 400 };
+  }
+
+  let tokens;
+  try {
+    tokens = await refreshLidlTokens(credentials.refresh_token, fetchImpl);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Lidl Plus: błąd autoryzacji", status: 502 };
+  }
+  const rotateError = await persistRotatedToken(supabase, familyId, {
+    ...credentials,
+    refresh_token: tokens.refreshToken,
+  });
+  if (rotateError) {
+    return { error: `Nie udało się zapisać odświeżonego tokenu: ${rotateError.message}`, status: 500 };
+  }
+
+  const parsed: Array<{ transactionId: string; receipt: LidlReceipt }> = [];
+  let firstDetail = true;
+  for (const row of pending) {
+    try {
+      if (!firstDetail) await new Promise((resolve) => setTimeout(resolve, 300));
+      firstDetail = false;
+      const rawDetail = await fetchLidlTicketDetail(tokens, country, language, row.external_id, fetchImpl);
+      const receipt = parseLidlReceipt(rawDetail);
+      if (!receipt) {
+        result.errors.push(`Paragon ${row.external_id}: nieznany format`);
+        continue;
+      }
+      parsed.push({ transactionId: row.transaction_id, receipt });
+    } catch (error) {
+      result.errors.push(
+        `Paragon ${row.external_id}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
+      );
+    }
+  }
+  if (parsed.length === 0) return result;
+
+  const itemCategories = await categorizeLidlItemNames(
+    parsed.flatMap((entry) => entry.receipt.items.map((item) => item.name)),
+    categories
+  );
+  if (!itemCategories) {
+    return { error: "Kategoryzacja LLM jest niedostępna — spróbuj później", status: 502 };
+  }
+
+  for (const { transactionId, receipt } of parsed) {
+    const { mainCategoryId, splits } = categorizeLidlReceipt(receipt, itemCategories, null);
+    if (!mainCategoryId) {
+      result.errors.push(`Paragon ${receipt.id}: nie dopasowano żadnej koperty`);
+      continue;
+    }
+    const updated = await supabase
+      .from("transactions")
+      .update({ category_id: mainCategoryId })
+      .eq("id", transactionId)
+      .eq("family_id", familyId);
+    if (updated.error) {
+      result.errors.push(`Paragon ${receipt.id}: ${updated.error.message}`);
+      continue;
+    }
+    if (splits) {
+      const splitWrite = await replaceCategorySplits(supabase, familyId, transactionId, splits);
+      if (splitWrite.error) {
+        result.errors.push(`Paragon ${receipt.id}: splity — ${splitWrite.error}`);
+        continue;
+      }
+    }
+    result.updated += 1;
+  }
+
+  if (result.errors.length > 0) {
+    console.error(
+      `[lidl-sync] przekategoryzowanie, rodzina ${familyId}: ${result.errors.length} błędów`,
+      result.errors.slice(0, 5)
+    );
+  }
+  return result;
+}
+
 /** Czy ostatnia synchronizacja jest świeższa niż staleHours (dla cichej synchronizacji). */
 export function isLidlSyncFresh(
   lastSyncAt: string | null,

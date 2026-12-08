@@ -1,10 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isLidlSyncFresh,
   pickLidlSyncUser,
+  recategorizeLidlReceipts,
   syncAllLidlIntegrations,
   type LidlSyncClient,
 } from "./lidl-sync";
+
+vi.mock("./lidl-categorize", () => ({
+  categorizeLidlItemNames: vi.fn(async () =>
+    new Map([
+      ["Mleko", "cat-food"],
+      ["Piwo", "cat-alco"],
+    ])
+  ),
+}));
 
 type Desc = {
   table: string;
@@ -189,5 +199,100 @@ describe("syncAllLidlIntegrations", () => {
     const client = makeFakeClient(() => ({ data: null, error: { message: "boom" } }));
     const outcome = await syncAllLidlIntegrations({ supabase: client, fetchImpl });
     expect(outcome).toEqual({ error: "boom" });
+  });
+});
+
+describe("recategorizeLidlReceipts", () => {
+  const RECEIPT_HTML = `<pre><span class="purchase_list">
+<span id="l1" class="article" data-art-description="Mleko">Mleko</span>
+<span id="l2" class="article" data-art-description="Mleko">              1 * 10.00 10.00 A</span>
+<span id="l3" class="article" data-art-description="Piwo">Piwo</span>
+<span id="l4" class="article" data-art-description="Piwo">               1 * 5.00 5.00 A</span>
+</span></pre>`;
+
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("accounts.lidl.com")) {
+      return new Response(JSON.stringify({ access_token: "at-1", refresh_token: "rt-new" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.includes("/tickets/ext-1")) {
+      return new Response(
+        JSON.stringify({
+          id: "ext-1",
+          date: "2026-12-01T10:00:00",
+          totalAmount: 15,
+          htmlPrintedReceipt: RECEIPT_HTML,
+          store: { name: "Katowice" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    throw new Error(`Nieoczekiwany URL w teście: ${url}`);
+  };
+
+  it("adds splits and the dominant envelope to existing transactions, skipping ones with splits", async () => {
+    const writes: Desc[] = [];
+    const client = makeFakeClient((desc) => {
+      if (desc.table === "family_integrations" && desc.op === "select") {
+        return {
+          data: {
+            credentials: { refresh_token: "rt-old", country: "PL", language: "pl" },
+            account_id: "acc-1",
+            last_sync_at: null,
+          },
+          error: null,
+        };
+      }
+      if (desc.table === "imported_receipts" && desc.op === "select") {
+        return {
+          data: [
+            { external_id: "ext-1", transaction_id: "tx-1" },
+            { external_id: "ext-2", transaction_id: "tx-2" },
+          ],
+          error: null,
+        };
+      }
+      if (desc.table === "transaction_category_splits" && desc.op === "select") {
+        return { data: [{ transaction_id: "tx-2" }], error: null };
+      }
+      if (desc.table === "budget_categories") {
+        return {
+          data: [
+            { id: "cat-food", name: "Żywność" },
+            { id: "cat-alco", name: "Alkohol" },
+          ],
+          error: null,
+        };
+      }
+      if (desc.op === "update" || desc.op === "insert" || desc.op === "delete") {
+        writes.push(desc);
+        return { data: null, error: null };
+      }
+      return { data: [], error: null };
+    });
+
+    const outcome = await recategorizeLidlReceipts({
+      supabase: client,
+      familyId: "fam-1",
+      fetchImpl,
+    });
+    expect(outcome).toEqual({ updated: 1, skipped: 1, errors: [] });
+
+    const categoryUpdate = writes.find(
+      (desc) => desc.table === "transactions" && desc.op === "update"
+    );
+    expect(categoryUpdate?.payload).toEqual({ category_id: "cat-food" });
+    expect(filterValue(categoryUpdate!, "eq", "id")).toBe("tx-1");
+
+    const splitInsert = writes.find(
+      (desc) => desc.table === "transaction_category_splits" && desc.op === "insert"
+    );
+    expect(splitInsert?.payload).toEqual([
+      expect.objectContaining({ transaction_id: "tx-1", category_id: "cat-food", amount: 10 }),
+      expect.objectContaining({ transaction_id: "tx-1", category_id: "cat-alco", amount: 5 }),
+    ]);
   });
 });
