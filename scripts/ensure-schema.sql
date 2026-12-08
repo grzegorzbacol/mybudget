@@ -441,4 +441,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS budget_categories_payment_account_uidx
   ON public.budget_categories (payment_account_id)
   WHERE payment_account_id IS NOT NULL;
 
+-- Data startu budżetu (migracja 018) — boot mógł ją pominąć, zawsze dociągaj.
+ALTER TABLE public.families ADD COLUMN IF NOT EXISTS start_date date;
+
 NOTIFY pgrst, 'reload schema';

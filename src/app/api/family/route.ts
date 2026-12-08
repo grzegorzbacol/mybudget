@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthContext, resetAuthMembershipCache } from "@/lib/api-helpers";
+import { applyEnsureSchema } from "@/lib/ensure-schema";
+import { isSchemaLagError } from "@/lib/schema";
 
 const patchSchema = z.object({
   start_date: z
@@ -28,10 +30,20 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { error } = await ctx.supabase
+  let { error } = await ctx.supabase
     .from("families")
     .update({ start_date: parsed.data.start_date })
     .eq("id", ctx.family.id);
+
+  // Kolumna mogła nie dojechać z migracją (boot pominął 018) — dołóż ją
+  // mechanizmem ensure-schema i spróbuj raz jeszcze.
+  if (error && isSchemaLagError(error.message)) {
+    await applyEnsureSchema(process.env, { force: true });
+    ({ error } = await ctx.supabase
+      .from("families")
+      .update({ start_date: parsed.data.start_date })
+      .eq("id", ctx.family.id));
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
