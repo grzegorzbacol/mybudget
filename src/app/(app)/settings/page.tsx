@@ -17,6 +17,7 @@ import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton
 import { ImportDuplicatesButton } from "@/components/transactions/ImportDuplicatesButton";
 import { EnvelopesSettings } from "@/components/settings/EnvelopesSettings";
 import { BankIntegrationSettings } from "@/components/settings/BankIntegrationSettings";
+import { DetectTransfersButton } from "@/components/transactions/DetectTransfersButton";
 import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
 import { ResetDataSettings } from "@/components/settings/ResetDataSettings";
 import { StartDateSettings } from "@/components/settings/StartDateSettings";
@@ -192,6 +193,7 @@ export default function SettingsPage() {
             </Button>
             <RepairPayeesButton />
             <ImportDuplicatesButton />
+            <DetectTransfersButton />
           </div>
           <p>
             „Sprawdź duplikaty” znajduje transakcje zaimportowane podwójnie (np. e-paragon Lidl Plus
