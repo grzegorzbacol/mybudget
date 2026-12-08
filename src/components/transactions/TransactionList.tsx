@@ -477,7 +477,10 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
           return (
           <div
             key={t.id}
-            className="flex items-stretch gap-2 rounded-lg border transition-colors hover:bg-muted/30"
+            className={cn(
+              "flex items-stretch gap-2 rounded-lg border transition-colors hover:bg-muted/30",
+              t.payment_unconfirmed && "border-destructive/60 bg-destructive/5 hover:bg-destructive/10"
+            )}
           >
             <div
               className="flex items-center pl-3"
@@ -515,6 +518,9 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                     ? ` · Transfer · ${direction}`
                     : ` · ${transactionRegisterHint(t)}`}
                   {!transfer && t.account && ` · ${t.account.type === "cash" ? "💵 " : "🏦 "}${t.account.name}`}
+                  {t.payment_unconfirmed && (
+                    <span className="font-medium text-destructive"> · Brak w banku — gotówka?</span>
+                  )}
                 </p>
               </div>
               <span className={cn("shrink-0 font-semibold", transactionAmountClass(t, accountScoped))}>

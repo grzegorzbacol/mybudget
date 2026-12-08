@@ -56,7 +56,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: result.error, code: result.code ?? null }, { status: result.status });
   }
 
-  if (result.imported > 0) {
+  if (result.imported > 0 || result.reassigned > 0 || result.flaggedCash > 0) {
     await logActivity(ctx.supabase, {
       familyId: ctx.family.id,
       userId: ctx.user.id,
@@ -64,8 +64,16 @@ export async function POST(request: Request) {
       entityType: "import",
       summary: `Synchronizacja banku (Enable Banking): zaimportowano ${result.imported} transakcji${
         result.duplicates ? `, pominięto ${result.duplicates} duplikatów paragonów` : ""
+      }${result.reassigned ? `, przeniesiono ${result.reassigned} paragonów na konto płatności` : ""}${
+        result.flaggedCash ? `, oznaczono ${result.flaggedCash} paragonów jako prawdopodobną gotówkę` : ""
       }${result.errors?.length ? `, błędów: ${result.errors.length}` : ""}`,
-      details: { imported: result.imported, duplicates: result.duplicates ?? 0, errors: result.errors ?? [] },
+      details: {
+        imported: result.imported,
+        duplicates: result.duplicates ?? 0,
+        reassigned: result.reassigned ?? 0,
+        flaggedCash: result.flaggedCash ?? 0,
+        errors: result.errors ?? [],
+      },
       source: "bank_sync",
     });
     invalidateFamilyBudgetCache(ctx.family.id);
@@ -100,7 +108,7 @@ async function cronSync() {
       errors += 1;
       continue;
     }
-    if (family.result.imported > 0) {
+    if (family.result.imported > 0 || family.result.reassigned > 0 || family.result.flaggedCash > 0) {
       imported += family.result.imported;
       await logActivity(admin, {
         familyId: family.familyId,

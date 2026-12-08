@@ -202,6 +202,11 @@ export async function PATCH(
 
   const writesTransferColumns =
     patch.transfer_account_id !== undefined || patch.transfer_id !== undefined;
+  if (!writesTransferColumns && patch.account_id && patch.account_id !== current.account_id) {
+    // Ręczna zmiana konta rozstrzyga podejrzenie „gotówka?" — gasimy czerwone
+    // podświetlenie paragonu bez pokrycia w banku.
+    (patch as Record<string, unknown>).payment_unconfirmed = false;
+  }
   const updated = writesTransferColumns
     ? await updateTransferRow(
         async (row) =>

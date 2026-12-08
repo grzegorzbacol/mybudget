@@ -23,9 +23,17 @@ export function BankAutoSync() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ staleHours: STALE_HOURS }),
     })
-      .then((res) => (res.ok ? (res.json() as Promise<{ imported?: number }>) : null))
+      .then((res) =>
+        res.ok
+          ? (res.json() as Promise<{ imported?: number; reassigned?: number; flaggedCash?: number }>)
+          : null
+      )
       .then((data) => {
-        if (!cancelled && data && typeof data.imported === "number" && data.imported > 0) {
+        const changed =
+          (typeof data?.imported === "number" && data.imported > 0) ||
+          (typeof data?.reassigned === "number" && data.reassigned > 0) ||
+          (typeof data?.flaggedCash === "number" && data.flaggedCash > 0);
+        if (!cancelled && changed) {
           queryClient.invalidateQueries();
         }
       })

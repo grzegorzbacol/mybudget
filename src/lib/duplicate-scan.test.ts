@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildDuplicateMatcher, findImportDuplicatePairs, type DuplicateScanTx } from "./duplicate-scan";
+import {
+  buildCrossAccountMatcher,
+  buildDuplicateMatcher,
+  findImportDuplicatePairs,
+  type DuplicateScanTx,
+} from "./duplicate-scan";
 
 function tx(partial: Partial<DuplicateScanTx> & { id: string }): DuplicateScanTx {
   return {
@@ -113,5 +118,36 @@ describe("buildDuplicateMatcher", () => {
   it("kwoty porównuje po zaokrągleniu do grosza", () => {
     const matcher = buildDuplicateMatcher([{ id: "r", account_id: "a", date: "2026-12-05", amount: -0.1 - 0.2 }]);
     expect(matcher.match("a", -0.3, "2026-12-05")).toBe("r");
+  });
+});
+
+describe("buildCrossAccountMatcher", () => {
+  const pool = [
+    { id: "r-same", account_id: "acc-1", date: "2026-12-05", amount: -87.43 },
+    { id: "r-other", account_id: "acc-2", date: "2026-12-05", amount: -87.43 },
+    { id: "r-cheap", account_id: "acc-2", date: "2026-12-05", amount: -12.5 },
+  ];
+
+  it("preferuje wpis na tym samym koncie przed wpisem na innym", () => {
+    const matcher = buildCrossAccountMatcher(pool);
+    expect(matcher.match("acc-1", -87.43, "2026-12-05")).toEqual({ id: "r-same", account_id: "acc-1" });
+  });
+
+  it("dopasowuje wpis na innym koncie, gdy na wskazanym nie ma (płatność inną kartą)", () => {
+    const matcher = buildCrossAccountMatcher(pool);
+    expect(matcher.match("acc-3", -12.5, "2026-12-06")).toEqual({ id: "r-cheap", account_id: "acc-2" });
+  });
+
+  it("nie dopasowuje innej kwoty ani daty poza zakładką", () => {
+    const matcher = buildCrossAccountMatcher(pool);
+    expect(matcher.match("acc-1", -87.44, "2026-12-05")).toBeNull();
+    expect(matcher.match("acc-1", -87.43, "2026-12-08")).toBeNull();
+  });
+
+  it("każdy wiersz puli pochłania najwyżej jedną transakcję", () => {
+    const matcher = buildCrossAccountMatcher(pool);
+    expect(matcher.match("acc-1", -87.43, "2026-12-05")?.id).toBe("r-same");
+    expect(matcher.match("acc-1", -87.43, "2026-12-05")?.id).toBe("r-other");
+    expect(matcher.match("acc-1", -87.43, "2026-12-05")).toBeNull();
   });
 });

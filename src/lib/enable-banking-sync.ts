@@ -7,10 +7,11 @@ import {
   type EnableBankingConfig,
 } from "./enable-banking";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
-import { buildDuplicateMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
-import { insertRowWithSchemaRepair } from "./schema-write";
+import { buildCrossAccountMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
+import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-write";
+import { LIDL_PROVIDER } from "./lidl-plus";
 import type { LidlSyncClient } from "./lidl-sync";
-import { loadFamilyStartDate, pickLidlSyncUser } from "./lidl-sync";
+import { loadFamilyStartDate, loadLidlIntegration, pickLidlSyncUser } from "./lidl-sync";
 
 /** Klient Supabase o tym samym luźnym kontrakcie co w lidl-sync. */
 export type BankSyncClient = LidlSyncClient;
@@ -227,6 +228,10 @@ export type BankSyncResult = {
   skipped: number;
   /** Pominięte kopie transakcji, które istnieją już jako paragony (np. Lidl). */
   duplicates: number;
+  /** Paragony przeniesione na konto faktycznie obciążone (płatność inną kartą). */
+  reassigned: number;
+  /** Paragony bez pokrycia w banku po okresie oczekiwania — prawdopodobnie gotówka. */
+  flaggedCash: number;
   errors: string[];
   accountsSynced: number;
 };
@@ -276,17 +281,16 @@ function addDaysIso(date: string, days: number): string {
 
 /**
  * Pula transakcji z paragonów (imported_receipts innego providera niż bank,
- * np. Lidl Plus) na mapowanych kontach, od dateFrom minus zakładka. Paragon ma
- * szczegóły zakupów, więc przy zbiegu konta, kwoty i daty (±1 dzień) bankowa
- * kopia przegrywa i nie jest importowana.
+ * np. Lidl Plus) na dowolnym koncie, od dateFrom minus zakładka. Paragon ma
+ * szczegóły zakupów, więc przy zbiegu kwoty i daty (±1 dzień) bankowa kopia
+ * przegrywa i nie jest importowana; paragon na innym koncie (płatność inną
+ * kartą) jest przy tym przenoszony na konto faktycznie obciążone.
  */
 async function loadReceiptDuplicateMatcher(
   supabase: BankSyncClient,
   familyId: string,
-  accountIds: string[],
   dateFrom: string
 ) {
-  if (accountIds.length === 0) return buildDuplicateMatcher([]);
   const { data: receiptRows } = await supabase
     .from("imported_receipts")
     .select("transaction_id")
@@ -298,13 +302,12 @@ async function loadReceiptDuplicateMatcher(
       .map((row) => (row as { transaction_id?: unknown }).transaction_id)
       .filter((id): id is string => typeof id === "string" && id.length > 0)
   );
-  if (receiptIds.size === 0) return buildDuplicateMatcher([]);
+  if (receiptIds.size === 0) return buildCrossAccountMatcher([]);
 
   const { data: txRows } = await supabase
     .from("transactions")
     .select("id, account_id, date, amount")
     .eq("family_id", familyId)
-    .in("account_id", accountIds)
     .gte("date", addDaysIso(dateFrom, -DUPLICATE_DATE_SLACK_DAYS));
   const pool = (Array.isArray(txRows) ? txRows : [])
     .map((row) => row as { id?: unknown; account_id?: unknown; date?: unknown; amount?: unknown })
@@ -316,7 +319,7 @@ async function loadReceiptDuplicateMatcher(
         typeof row.date === "string" &&
         typeof row.amount === "number"
     ) satisfies DuplicateMatchRow[];
-  return buildDuplicateMatcher(pool);
+  return buildCrossAccountMatcher(pool);
 }
 
 /** Historia skategoryzowanych transakcji → reguły payee → koperta. */
@@ -336,6 +339,91 @@ async function loadPayeeRules(supabase: BankSyncClient, familyId: string) {
       date?: string;
     }>
   );
+}
+
+/** Po tylu dniach bez bankowego potwierdzenia paragon uznajemy za gotówkę. */
+export const CASH_CONFIRM_DAYS = 4;
+
+/**
+ * Oznacza paragony Lidl bez pokrycia w banku jako prawdopodobną gotówkę
+ * (payment_unconfirmed = true → czerwone podświetlenie w rejestrze).
+ * Sprawdzane są tylko paragony na domyślnym koncie integracji (ręcznie
+ * przeniesionych nie ruszamy), starsze niż CASH_CONFIRM_DAYS (bank księguje
+ * z opóźnieniem) i nie starsze niż okno tej synchronizacji. Wymaga, by konto
+ * paragonów było zmapowane na bank — inaczej brak kopii niczego nie dowodzi.
+ */
+export async function flagUnconfirmedLidlReceipts(options: {
+  supabase: BankSyncClient;
+  familyId: string;
+  mappedAccountIds: string[];
+  dateFrom: string;
+  now?: Date;
+}): Promise<{ flagged: number; errors: string[] }> {
+  const { supabase, familyId, mappedAccountIds, dateFrom } = options;
+  const none = { flagged: 0, errors: [] as string[] };
+
+  const lidl = await loadLidlIntegration(supabase, familyId);
+  const lidlAccountId =
+    "integration" in lidl && lidl.integration ? lidl.integration.accountId : null;
+  if (!lidlAccountId || !mappedAccountIds.includes(lidlAccountId)) return none;
+
+  const today = (options.now ?? new Date()).toISOString().slice(0, 10);
+  const cutoff = addDaysIso(today, -CASH_CONFIRM_DAYS);
+  if (cutoff < dateFrom) return none;
+
+  const { data: txRows, error: txError } = await supabase
+    .from("transactions")
+    .select("id, date")
+    .eq("family_id", familyId)
+    .eq("account_id", lidlAccountId)
+    .gte("date", dateFrom);
+  if (txError) return { flagged: 0, errors: [`Weryfikacja gotówki: ${txError.message}`] };
+  const candidateIds = (Array.isArray(txRows) ? txRows : [])
+    .map((row) => row as { id?: unknown; date?: unknown })
+    .filter(
+      (row): row is { id: string; date: string } =>
+        typeof row.id === "string" && typeof row.date === "string" && row.date <= cutoff
+    )
+    .map((row) => row.id);
+  if (candidateIds.length === 0) return none;
+
+  // Tylko transakcje z paragonów (np. Lidl Plus) — ręcznych wpisów nie ruszamy.
+  const { data: receiptRows } = await supabase
+    .from("imported_receipts")
+    .select("transaction_id")
+    .eq("family_id", familyId)
+    .eq("provider", LIDL_PROVIDER)
+    .in("transaction_id", candidateIds);
+  const receiptIds = (Array.isArray(receiptRows) ? receiptRows : [])
+    .map((row) => (row as { transaction_id?: unknown }).transaction_id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0);
+  if (receiptIds.length === 0) return none;
+
+  // Potwierdzenie banku: wpis dedupe Enable Banking wskazujący paragon
+  // (kopia pominięta przy imporcie banku albo usunięta przy imporcie Lidla).
+  const { data: confirmedRows } = await supabase
+    .from("imported_receipts")
+    .select("transaction_id")
+    .eq("family_id", familyId)
+    .eq("provider", ENABLE_BANKING_PROVIDER)
+    .in("transaction_id", receiptIds);
+  const confirmed = new Set(
+    (Array.isArray(confirmedRows) ? confirmedRows : [])
+      .map((row) => (row as { transaction_id?: unknown }).transaction_id)
+      .filter((id): id is string => typeof id === "string")
+  );
+  const unconfirmed = receiptIds.filter((id) => !confirmed.has(id));
+  if (unconfirmed.length === 0) return none;
+
+  const write = await supabase
+    .from("transactions")
+    .update({ payment_unconfirmed: true })
+    .eq("family_id", familyId)
+    .in("id", unconfirmed);
+  if (write.error) {
+    return { flagged: 0, errors: [`Weryfikacja gotówki: ${write.error.message}`] };
+  }
+  return { flagged: unconfirmed.length, errors: [] };
 }
 
 export async function syncBankTransactions(options: {
@@ -382,12 +470,21 @@ export async function syncBankTransactions(options: {
     now: options.now,
   });
 
-  const result: BankSyncResult = { imported: 0, skipped: 0, duplicates: 0, errors: [], accountsSynced: 0 };
+  const result: BankSyncResult = {
+    imported: 0,
+    skipped: 0,
+    duplicates: 0,
+    reassigned: 0,
+    flaggedCash: 0,
+    errors: [],
+    accountsSynced: 0,
+  };
   const payeeRules = await loadPayeeRules(supabase, familyId);
   const mappedAccountIds = Array.from(
     new Set(syncable.flatMap((connection) => Object.values(connection.account_map ?? {})))
   );
-  const receiptMatcher = await loadReceiptDuplicateMatcher(supabase, familyId, mappedAccountIds, dateFrom);
+  const receiptMatcher = await loadReceiptDuplicateMatcher(supabase, familyId, dateFrom);
+  let fetchFailures = 0;
 
   // Wygasłe połączenia nie blokują pozostałych, ale użytkownik ma o nich wiedzieć.
   for (const connection of connected) {
@@ -405,6 +502,7 @@ export async function syncBankTransactions(options: {
       try {
         transactions = await fetchAccountTransactions(config, uid, dateFrom, fetchImpl, label);
       } catch (error) {
+        fetchFailures += 1;
         result.errors.push(
           `${label}, konto ${uid.slice(0, 8)}…: ${error instanceof Error ? error.message : "błąd pobierania"}`
         );
@@ -444,18 +542,41 @@ export async function syncBankTransactions(options: {
         // ma szczegóły zakupów i splity, więc bankowa kopia nie wchodzi.
         // Wpis dedupe wskazuje transakcję paragonu, by bank nie próbował znowu.
         if (tx.amount < 0) {
-          const receiptTxId = receiptMatcher.match(accountId, tx.amount, tx.date);
-          if (receiptTxId) {
+          const receiptMatch = receiptMatcher.match(accountId, tx.amount, tx.date);
+          if (receiptMatch) {
             const dedupe = await supabase.from("imported_receipts").insert({
               family_id: familyId,
               provider: ENABLE_BANKING_PROVIDER,
               external_id: externalId,
-              transaction_id: receiptTxId,
+              transaction_id: receiptMatch.id,
             });
             if (dedupe.error) {
               result.errors.push(`Transakcja ${tx.date} ${tx.payee}: dedup paragonu — ${dedupe.error.message}`);
             } else {
               result.duplicates += 1;
+              // Bank dowiódł konta płatności: paragon z innego konta (np.
+              // domyślnego konta Lidla) przechodzi na faktycznie obciążone,
+              // a podejrzenie gotówki gaśnie.
+              const moved = await updateRowWithSchemaRepair(
+                async (row) => {
+                  const once = await supabase
+                    .from("transactions")
+                    .update(row)
+                    .eq("id", receiptMatch.id)
+                    .eq("family_id", familyId)
+                    .select("id")
+                    .maybeSingle();
+                  return { data: once.data as { id?: unknown } | null, error: once.error };
+                },
+                { account_id: accountId, payment_unconfirmed: false }
+              );
+              if (moved.error) {
+                result.errors.push(
+                  `Transakcja ${tx.date} ${tx.payee}: przeniesienie paragonu na konto płatności — ${moved.error}`
+                );
+              } else if (receiptMatch.account_id !== accountId) {
+                result.reassigned += 1;
+              }
             }
             continue;
           }
@@ -505,6 +626,22 @@ export async function syncBankTransactions(options: {
         }
       }
     }
+  }
+
+  // Weryfikacja gotówki tylko przy pełnym pokryciu: każde połączenie aktywne
+  // i zmapowane, żadne konto nie odmówiło. Inaczej brak kopii w banku niczego
+  // nie dowodzi (mogła być na koncie, którego nie udało się odpytać).
+  const fullCoverage = connected.length === syncable.length && fetchFailures === 0;
+  if (fullCoverage && result.accountsSynced > 0) {
+    const flagged = await flagUnconfirmedLidlReceipts({
+      supabase,
+      familyId,
+      mappedAccountIds,
+      dateFrom,
+      now: options.now,
+    });
+    result.flaggedCash = flagged.flagged;
+    result.errors.push(...flagged.errors);
   }
 
   if (result.errors.length > 0) {

@@ -211,6 +211,17 @@ function TransactionDetailBody({
         <p className="text-sm text-muted-foreground">{transaction.date}</p>
       </div>
 
+      {transaction.payment_unconfirmed && (
+        <div className="rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-sm">
+          <p className="font-medium text-destructive">Nie znaleziono tej płatności w banku</p>
+          <p className="mt-1 text-muted-foreground">
+            Paragon trafił na domyślne konto Lidla, ale bank nie pokazał takiej płatności —
+            prawdopodobnie zapłacono gotówką. Zmień konto transakcji (np. na gotówkowe),
+            a podświetlenie zgaśnie. Jeśli bank zaksięguje ją później, konto poprawi się samo.
+          </p>
+        </div>
+      )}
+
       <div className="space-y-2 text-sm">
         {isIncome && (
           <div className="flex justify-between">

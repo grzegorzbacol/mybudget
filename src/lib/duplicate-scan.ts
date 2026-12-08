@@ -73,6 +73,48 @@ export function buildDuplicateMatcher(rows: DuplicateMatchRow[], slackDays = DUP
   };
 }
 
+export type CrossAccountMatch = { id: string; account_id: string };
+
+/**
+ * Matcher duplikatów między kontami: ta sama kwota, data ±slackDays, konto
+ * dowolne — wpis na wskazanym koncie ma pierwszeństwo przed wpisem na innym.
+ * Płatność „inną kartą": paragon Lidl siedzi na koncie domyślnym integracji,
+ * a bankowa kopia przychodzi na koncie faktycznie obciążonym — dopasowanie
+ * wskazuje prawdziwe konto płatności. Każdy wiersz puli dopasowuje się
+ * najwyżej raz.
+ */
+export function buildCrossAccountMatcher(rows: DuplicateMatchRow[], slackDays = DUPLICATE_DATE_SLACK_DAYS) {
+  const groups = new Map<string, Array<{ id: string; account_id: string; date: string; used: boolean }>>();
+  for (const row of rows) {
+    const key = String(money(row.amount));
+    const entry = { id: row.id, account_id: row.account_id, date: row.date, used: false };
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
+  return {
+    /** Dopasowany wiersz puli (oznaczany jako zużyty) albo null; preferuje to samo konto. */
+    match(accountId: string, amount: number, date: string): CrossAccountMatch | null {
+      const group = groups.get(String(money(amount)));
+      if (!group) return null;
+      let fallback: { id: string; account_id: string; date: string; used: boolean } | null = null;
+      for (const entry of group) {
+        if (entry.used) continue;
+        const gap = daysBetween(entry.date, date);
+        if (gap === null || gap > slackDays) continue;
+        if (entry.account_id === accountId) {
+          entry.used = true;
+          return { id: entry.id, account_id: entry.account_id };
+        }
+        fallback = fallback ?? entry;
+      }
+      if (!fallback) return null;
+      fallback.used = true;
+      return { id: fallback.id, account_id: fallback.account_id };
+    },
+  };
+}
+
 /**
  * Znajduje pary duplikatów wśród już zapisanych transakcji: to samo konto,
  * ta sama kwota, data identyczna lub przesunięta o `slackDays` dni.

@@ -18,6 +18,7 @@ export const OPTIONAL_WRITE_COLUMNS = [
   "scheduled_id",
   "interval_days",
   "payment_account_id",
+  "payment_unconfirmed",
 ] as const;
 
 /** Pairing columns must stay on transfer inserts after a schema-cache miss. */

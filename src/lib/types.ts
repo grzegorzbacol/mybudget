@@ -97,6 +97,8 @@ export interface Transaction {
   cleared: boolean;
   source: TransactionSource;
   receipt_url: string | null;
+  /** Paragon bez pokrycia w banku po okresie oczekiwania — prawdopodobnie gotówka. */
+  payment_unconfirmed?: boolean;
   created_at: string;
   transfer_account_id?: string | null;
   transfer_id?: string | null;
