@@ -330,4 +330,43 @@ describe("bank CSV import", () => {
     expect(plan.skipped).toBe(1);
     expect(plan.inserts).toEqual([]);
   });
+
+  it("skips bank rows matching an existing transaction by date+amount alone (Lidl Plus receipt)", () => {
+    const plan = planImportedPayeeUpdates(
+      [
+        {
+          date: "2026-12-05",
+          payee: "LIDL SP. Z O.O. /RUDA SL.",
+          amount: -87.43,
+          memo: "PRZY UŻYCIU KARTY;LIDL SP. Z O.O. /RUDA SL.",
+        },
+        {
+          date: "2026-12-05",
+          payee: "JMP S.A. BIEDRONKA /RUDA SLASK",
+          amount: -12.5,
+          memo: "Import mBank",
+        },
+      ],
+      [
+        // Paragon z synchronizacji Lidl Plus: konkretna nazwa sklepu, inna niż w CSV.
+        { id: "tx-lidl", date: "2026-12-05", amount: -87.43, payee: "Lidl Ruda Śląska" },
+      ]
+    );
+    expect(plan.updates).toEqual([]);
+    expect(plan.skipped).toBe(1);
+    expect(plan.inserts.map((row) => row.payee)).toEqual(["JMP S.A. BIEDRONKA /RUDA SLASK"]);
+  });
+
+  it("still inserts a second same-day purchase of the same amount", () => {
+    const plan = planImportedPayeeUpdates(
+      [
+        { date: "2026-12-05", payee: "LIDL SP. Z O.O.", amount: -50, memo: "Import mBank" },
+        { date: "2026-12-05", payee: "LIDL SP. Z O.O.", amount: -50, memo: "Import mBank" },
+      ],
+      [{ id: "tx-lidl", date: "2026-12-05", amount: -50, payee: "Lidl Ruda Śląska" }]
+    );
+    // Pierwszy wiersz łączy się z paragonem, drugi to osobny zakup.
+    expect(plan.skipped).toBe(1);
+    expect(plan.inserts).toHaveLength(1);
+  });
 });

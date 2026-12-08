@@ -253,7 +253,8 @@ function sameDate(a: string, b: string): boolean {
 
 /**
  * Re-import repair: fill merchant names on existing generic-op rows (same date+amount)
- * instead of inserting duplicates. Skip rows already stored with the same payee.
+ * instead of inserting duplicates. Rows matching an existing transaction by
+ * date+amount alone (e.g. a Lidl Plus receipt already synced) are skipped.
  */
 export function planImportedPayeeUpdates<T extends CsvRow>(
   incoming: T[],
@@ -293,6 +294,17 @@ export function planImportedPayeeUpdates<T extends CsvRow>(
         payee: row.payee,
         memo: row.memo ?? generic.payee,
       });
+      continue;
+    }
+
+    // Ta sama data i kwota pod inną nazwą (paragon Lidl Plus "Lidl Ruda Śląska"
+    // vs wiersz banku "LIDL SP. Z O.O.") to jedna transakcja — nie wstawiaj kopii.
+    const sameMoment = unused.find(
+      (tx) => !tx.used && sameDate(tx.date, row.date) && sameAmount(tx.amount, row.amount)
+    );
+    if (sameMoment) {
+      sameMoment.used = true;
+      skipped += 1;
       continue;
     }
 

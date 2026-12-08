@@ -7,6 +7,7 @@ import { BankScreenshotImport } from "@/components/transactions/BankScreenshotIm
 import { BANK_AIS_PROVIDERS } from "@/lib/bank-sync";
 import { Button } from "@/components/ui/button";
 import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton";
+import { ImportDuplicatesButton } from "@/components/transactions/ImportDuplicatesButton";
 import { useQuery } from "@tanstack/react-query";
 
 export default function ImportPage() {
@@ -53,7 +54,12 @@ export default function ImportPage() {
           <div className="flex flex-wrap items-center gap-2">
             <CsvImport />
             <RepairPayeesButton />
+            <ImportDuplicatesButton />
           </div>
+          <p className="text-muted-foreground">
+            „Sprawdź duplikaty” znajduje transakcje zaimportowane podwójnie (np. e-paragon Lidl
+            Plus i ten sam zakup z CSV banku — ta sama kwota i data) i pozwala usunąć kopie.
+          </p>
           <Button variant="outline" asChild>
             <Link href="/transactions?filter=uncategorized">Kolejka bez kategorii</Link>
           </Button>
