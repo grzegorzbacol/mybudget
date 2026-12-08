@@ -17,6 +17,23 @@ describe("matchCategoryIds", () => {
       null,
     ]);
   });
+
+  it("matches fuzzily like the OCR scanner: emoji, slashes, substrings, group names", () => {
+    const cats = [
+      { id: "cat-food", name: "🛒 Zakupy spożywcze", group_name: "Życie codzienne" },
+      { id: "cat-chem", name: "Chemia / higiena", group_name: "Życie codzienne" },
+      { id: "cat-fuel", name: "Paliwo", group_name: "Transport" },
+    ];
+    expect(matchCategoryIds(["Zakupy spożywcze", "Chemia", "zywnosc i chemia"], cats)).toEqual([
+      "cat-food",
+      "cat-chem",
+      // "zywnosc i chemia" nie zawiera się w żadnej nazwie — ale i tak nie
+      // powinno spaść na grupę innej koperty
+      null,
+    ]);
+    // nazwa grupy jako zapasowe dopasowanie
+    expect(matchCategoryIds(["Transport"], cats)).toEqual(["cat-fuel"]);
+  });
 });
 
 describe("categorizeLidlItemNames", () => {

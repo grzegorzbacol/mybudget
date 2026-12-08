@@ -1,4 +1,5 @@
 import type OpenAI from "openai";
+import { foldEmojiSearch } from "./category-emojis";
 import { getOpenAIClient, VISION_MODEL } from "./openai-client";
 
 /**
@@ -7,15 +8,44 @@ import { getOpenAIClient, VISION_MODEL } from "./openai-client";
  * ten sam wzorzec co category_hints w OCR paragonów.
  */
 
-export type CategoryOption = { id: string; name: string };
+export type CategoryOption = { id: string; name: string; group_name?: string | null };
 
-/** Mapuje odpowiedzi modelu (nazwy kategorii) z powrotem na id kopert. */
+/** "🛒 Chemia / higiena" → "chemia higiena": bez emoji, interpunkcji i ogonków. */
+function normalizeCategoryText(value: string): string {
+  return foldEmojiSearch(value)
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Mapuje odpowiedzi modelu (nazwy kategorii) z powrotem na id kopert — rozmyto,
+ * jak matchCategory w skanerze OCR: najpierw równość po normalizacji, potem
+ * zawieranie w obie strony, na końcu nazwa grupy kopert.
+ */
 export function matchCategoryIds(
   hints: string[],
   categories: CategoryOption[]
 ): (string | null)[] {
-  const byName = new Map(categories.map((c) => [c.name.trim().toLowerCase(), c.id]));
-  return hints.map((hint) => byName.get(hint.trim().toLowerCase()) ?? null);
+  const entries = categories
+    .map((c) => ({
+      id: c.id,
+      name: normalizeCategoryText(c.name),
+      group: normalizeCategoryText(c.group_name ?? ""),
+    }))
+    .filter((entry) => entry.name);
+  return hints.map((hint) => {
+    const h = normalizeCategoryText(hint);
+    if (!h) return null;
+    const exact = entries.find((entry) => entry.name === h);
+    if (exact) return exact.id;
+    const fuzzy = entries.find((entry) => entry.name.includes(h) || h.includes(entry.name));
+    if (fuzzy) return fuzzy.id;
+    const byGroup = entries.find(
+      (entry) => entry.group && (entry.group.includes(h) || h.includes(entry.group))
+    );
+    return byGroup?.id ?? null;
+  });
 }
 
 /**
@@ -94,6 +124,9 @@ export async function categorizeLidlItemNames(
         error instanceof Error ? error.message : error
       );
     }
+  }
+  if (anyChunkOk) {
+    console.log(`[lidl-sync] kategoryzacja: dopasowano ${result.size}/${unique.length} nazw produktów`);
   }
   return anyChunkOk ? result : null;
 }

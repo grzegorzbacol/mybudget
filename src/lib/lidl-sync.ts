@@ -153,7 +153,7 @@ async function loadExpenseCategories(
 ): Promise<CategoryOption[]> {
   const { data } = await supabase
     .from("budget_categories")
-    .select("id, name")
+    .select("id, name, group_name")
     .eq("family_id", familyId)
     .not("group_name", "eq", "Przychody");
   if (!Array.isArray(data)) return [];
