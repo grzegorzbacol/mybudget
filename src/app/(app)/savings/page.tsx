@@ -116,6 +116,7 @@ export default function SavingsPage() {
   const [cashTarget, setCashTarget] = useState("new");
   const [cashName, setCashName] = useState("Gotówka");
   const [cashAmount, setCashAmount] = useState("");
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState<Account | null>(null);
 
   const { data: goals, isLoading: goalsLoading, isError: goalsError } = useQuery({
     queryKey: ["goals", familyData?.family.id],
@@ -291,6 +292,37 @@ export default function SavingsPage() {
       setCashAmount("");
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Nie udało się dopisać oszczędności"),
+  });
+
+  const deleteSavingsAccount = useMutation({
+    mutationFn: async (account: Account) => {
+      const res = await fetch(`/api/accounts/${account.id}`, { method: "DELETE" });
+      const json = await res.json();
+      if (res.status === 409) {
+        const retry = await fetch(`/api/accounts/${account.id}?force=1`, { method: "DELETE" });
+        const retryJson = await retry.json();
+        if (!retry.ok) {
+          throw new Error(typeof retryJson.error === "string" ? retryJson.error : "Błąd usuwania konta");
+        }
+        return retryJson;
+      }
+      if (!res.ok) {
+        throw new Error(typeof json.error === "string" ? json.error : "Błąd usuwania konta");
+      }
+      return json;
+    },
+    onSuccess: () => {
+      toast.success("Konto usunięte");
+      queryClient.invalidateQueries({ queryKey: ["savings-accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["savings-account-ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["budget"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["cashflow"] });
+      queryClient.invalidateQueries({ queryKey: ["wealth"] });
+      setDeleteAccountOpen(null);
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Błąd usuwania konta"),
   });
 
   const totalSaved = useMemo(
@@ -760,9 +792,20 @@ export default function SavingsPage() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           {savingsAccounts?.map((account) => (
-            <div key={account.id} className="flex justify-between rounded border px-3 py-2">
+            <div key={account.id} className="flex items-center justify-between gap-2 rounded border px-3 py-2">
               <span>{account.name}</span>
-              <span className="font-medium">{formatCurrency(Number(account.balance))}</span>
+              <span className="flex items-center gap-1">
+                <span className="font-medium">{formatCurrency(Number(account.balance))}</span>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                  aria-label={`Usuń konto ${account.name}`}
+                  onClick={() => setDeleteAccountOpen(account)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </span>
             </div>
           ))}
           {(savingsAccounts?.length ?? 0) === 0 && (
@@ -775,6 +818,34 @@ export default function SavingsPage() {
           </p>
         </CardContent>
       </Card>
+
+      <Dialog open={!!deleteAccountOpen} onOpenChange={() => setDeleteAccountOpen(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Usunąć konto – {deleteAccountOpen?.name}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Saldo: {deleteAccountOpen ? formatCurrency(Number(deleteAccountOpen.balance)) : ""}. Jeśli konto ma
+              transakcje albo zaplanowane płatności, zostaną skasowane razem z nim (w tym pary transferów). Tej
+              operacji nie da się cofnąć.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="outline" className="flex-1" onClick={() => setDeleteAccountOpen(null)}>
+                Anuluj
+              </Button>
+              <Button
+                variant="destructive"
+                className="flex-1"
+                disabled={!deleteAccountOpen || deleteSavingsAccount.isPending}
+                onClick={() => deleteAccountOpen && deleteSavingsAccount.mutate(deleteAccountOpen)}
+              >
+                {deleteSavingsAccount.isPending ? "Usuwanie…" : "Usuń konto"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={cashOpen} onOpenChange={setCashOpen}>
         <DialogContent>
