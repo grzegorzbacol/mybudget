@@ -48,9 +48,10 @@ function formatDate(value: string | null) {
   return new Intl.DateTimeFormat("pl-PL", { dateStyle: "medium", timeStyle: "short" }).format(parsed);
 }
 
-function accountLabel(account: BankAccount) {
-  const iban = account.iban ? `…${account.iban.slice(-6)}` : null;
-  return [account.name ?? "Konto", iban, account.currency].filter(Boolean).join(" · ");
+/** IBAN w grupach po 4 znaki — czytelny i rozróżnialny w całości. */
+function formatIban(iban: string | null): string | null {
+  if (!iban) return null;
+  return iban.replace(/(.{4})/g, "$1 ").trim();
 }
 
 export function BankIntegrationSettings() {
@@ -197,8 +198,20 @@ export function BankIntegrationSettings() {
                 <p className="text-muted-foreground">Bank nie zwrócił żadnych kont.</p>
               ) : (
                 data.accounts.map((bankAccount) => (
-                  <div key={bankAccount.uid} className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-40 text-muted-foreground">{accountLabel(bankAccount)}</span>
+                  <div
+                    key={bankAccount.uid}
+                    className="flex flex-col gap-1 rounded-md border p-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium">
+                        {[bankAccount.name ?? "Konto", bankAccount.currency].filter(Boolean).join(" · ")}
+                      </span>
+                      {bankAccount.iban ? (
+                        <span className="block font-mono text-xs text-muted-foreground">
+                          {formatIban(bankAccount.iban)}
+                        </span>
+                      ) : null}
+                    </span>
                     <Select
                       value={map[bankAccount.uid] ?? NONE}
                       onValueChange={(value) => {

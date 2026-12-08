@@ -15,6 +15,7 @@ import { TransactionForm } from "@/components/transactions/TransactionForm";
 import { TransactionList } from "@/components/transactions/TransactionList";
 import { CsvImport } from "@/components/transactions/CsvImport";
 import { GenericPayeeBanner } from "@/components/transactions/GenericPayeeBanner";
+import { BankAutoSync } from "@/components/transactions/BankAutoSync";
 import { LidlAutoSync } from "@/components/transactions/LidlAutoSync";
 import { ReceiptScanner } from "@/components/ReceiptScanner";
 import { PlanForm } from "@/components/plan/PlanForm";
@@ -83,6 +84,7 @@ function TransactionsView() {
   return (
     <div className="space-y-4">
       <LidlAutoSync />
+      <BankAutoSync />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">Transakcje</h1>
         <div className="flex flex-wrap items-center gap-2">
