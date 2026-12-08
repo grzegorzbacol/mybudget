@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findImportDuplicatePairs, type DuplicateScanTx } from "./duplicate-scan";
+import { buildDuplicateMatcher, findImportDuplicatePairs, type DuplicateScanTx } from "./duplicate-scan";
 
 function tx(partial: Partial<DuplicateScanTx> & { id: string }): DuplicateScanTx {
   return {
@@ -78,5 +78,40 @@ describe("findImportDuplicatePairs", () => {
     expect(pairs).toHaveLength(1);
     const ids = new Set([pairs[0].keep.id, pairs[0].drop.id]);
     expect(ids.has("tx-lidl")).toBe(true);
+  });
+});
+
+describe("buildDuplicateMatcher", () => {
+  const pool = [
+    { id: "r-1", account_id: "acc-1", date: "2026-12-05", amount: -87.43 },
+    { id: "r-2", account_id: "acc-1", date: "2026-12-07", amount: -87.43 },
+    { id: "r-3", account_id: "acc-2", date: "2026-12-05", amount: -12.5 },
+  ];
+
+  it("dopasowuje po koncie, kwocie i dacie ±1 dzień", () => {
+    const matcher = buildDuplicateMatcher(pool);
+    // Data księgowania dzień po paragonie — nadal duplikat.
+    expect(matcher.match("acc-1", -87.43, "2026-12-06")).toBe("r-1");
+    expect(matcher.match("acc-2", -12.5, "2026-12-05")).toBe("r-3");
+  });
+
+  it("nie dopasowuje innego konta, kwoty ani odległej daty", () => {
+    const matcher = buildDuplicateMatcher(pool);
+    expect(matcher.match("acc-3", -87.43, "2026-12-05")).toBeNull();
+    expect(matcher.match("acc-1", -87.44, "2026-12-05")).toBeNull();
+    expect(matcher.match("acc-1", -87.43, "2026-12-09")).toBeNull();
+  });
+
+  it("każdy wiersz puli pochłania najwyżej jedną transakcję", () => {
+    const matcher = buildDuplicateMatcher(pool);
+    expect(matcher.match("acc-1", -87.43, "2026-12-05")).toBe("r-1");
+    // Druga identyczna płatność trafia na drugi paragon, trzecia — na nic.
+    expect(matcher.match("acc-1", -87.43, "2026-12-06")).toBe("r-2");
+    expect(matcher.match("acc-1", -87.43, "2026-12-06")).toBeNull();
+  });
+
+  it("kwoty porównuje po zaokrągleniu do grosza", () => {
+    const matcher = buildDuplicateMatcher([{ id: "r", account_id: "a", date: "2026-12-05", amount: -0.1 - 0.2 }]);
+    expect(matcher.match("a", -0.3, "2026-12-05")).toBe("r");
   });
 });

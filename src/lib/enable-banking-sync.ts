@@ -7,6 +7,7 @@ import {
   type EnableBankingConfig,
 } from "./enable-banking";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
+import { buildDuplicateMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
 import { insertRowWithSchemaRepair } from "./schema-write";
 import type { LidlSyncClient } from "./lidl-sync";
 import { loadFamilyStartDate, pickLidlSyncUser } from "./lidl-sync";
@@ -224,6 +225,8 @@ export async function deleteBankIntegration(
 export type BankSyncResult = {
   imported: number;
   skipped: number;
+  /** Pominięte kopie transakcji, które istnieją już jako paragony (np. Lidl). */
+  duplicates: number;
   errors: string[];
   accountsSynced: number;
 };
@@ -265,6 +268,55 @@ export function computeDateFrom(options: {
   const fromIso = from.toISOString().slice(0, 10);
   if (options.startDate && options.startDate > fromIso) return options.startDate;
   return fromIso;
+}
+
+function addDaysIso(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Pula transakcji z paragonów (imported_receipts innego providera niż bank,
+ * np. Lidl Plus) na mapowanych kontach, od dateFrom minus zakładka. Paragon ma
+ * szczegóły zakupów, więc przy zbiegu konta, kwoty i daty (±1 dzień) bankowa
+ * kopia przegrywa i nie jest importowana.
+ */
+async function loadReceiptDuplicateMatcher(
+  supabase: BankSyncClient,
+  familyId: string,
+  accountIds: string[],
+  dateFrom: string
+) {
+  if (accountIds.length === 0) return buildDuplicateMatcher([]);
+  const { data: receiptRows } = await supabase
+    .from("imported_receipts")
+    .select("transaction_id")
+    .eq("family_id", familyId)
+    .not("provider", "eq", ENABLE_BANKING_PROVIDER)
+    .not("transaction_id", "is", null);
+  const receiptIds = new Set(
+    (Array.isArray(receiptRows) ? receiptRows : [])
+      .map((row) => (row as { transaction_id?: unknown }).transaction_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0)
+  );
+  if (receiptIds.size === 0) return buildDuplicateMatcher([]);
+
+  const { data: txRows } = await supabase
+    .from("transactions")
+    .select("id, account_id, date, amount")
+    .eq("family_id", familyId)
+    .in("account_id", accountIds)
+    .gte("date", addDaysIso(dateFrom, -DUPLICATE_DATE_SLACK_DAYS));
+  const pool = (Array.isArray(txRows) ? txRows : [])
+    .map((row) => row as { id?: unknown; account_id?: unknown; date?: unknown; amount?: unknown })
+    .filter(
+      (row): row is { id: string; account_id: string; date: string; amount: number } =>
+        typeof row.id === "string" &&
+        receiptIds.has(row.id) &&
+        typeof row.account_id === "string" &&
+        typeof row.date === "string" &&
+        typeof row.amount === "number"
+    ) satisfies DuplicateMatchRow[];
+  return buildDuplicateMatcher(pool);
 }
 
 /** Historia skategoryzowanych transakcji → reguły payee → koperta. */
@@ -330,8 +382,12 @@ export async function syncBankTransactions(options: {
     now: options.now,
   });
 
-  const result: BankSyncResult = { imported: 0, skipped: 0, errors: [], accountsSynced: 0 };
+  const result: BankSyncResult = { imported: 0, skipped: 0, duplicates: 0, errors: [], accountsSynced: 0 };
   const payeeRules = await loadPayeeRules(supabase, familyId);
+  const mappedAccountIds = Array.from(
+    new Set(syncable.flatMap((connection) => Object.values(connection.account_map ?? {})))
+  );
+  const receiptMatcher = await loadReceiptDuplicateMatcher(supabase, familyId, mappedAccountIds, dateFrom);
 
   // Wygasłe połączenia nie blokują pozostałych, ale użytkownik ma o nich wiedzieć.
   for (const connection of connected) {
@@ -383,6 +439,26 @@ export async function syncBankTransactions(options: {
         if (known.has(externalId)) {
           result.skipped += 1;
           continue;
+        }
+        // Ta sama płatność istnieje już jako paragon (np. Lidl Plus) — paragon
+        // ma szczegóły zakupów i splity, więc bankowa kopia nie wchodzi.
+        // Wpis dedupe wskazuje transakcję paragonu, by bank nie próbował znowu.
+        if (tx.amount < 0) {
+          const receiptTxId = receiptMatcher.match(accountId, tx.amount, tx.date);
+          if (receiptTxId) {
+            const dedupe = await supabase.from("imported_receipts").insert({
+              family_id: familyId,
+              provider: ENABLE_BANKING_PROVIDER,
+              external_id: externalId,
+              transaction_id: receiptTxId,
+            });
+            if (dedupe.error) {
+              result.errors.push(`Transakcja ${tx.date} ${tx.payee}: dedup paragonu — ${dedupe.error.message}`);
+            } else {
+              result.duplicates += 1;
+            }
+            continue;
+          }
         }
         try {
           const categoryId = tx.amount < 0 ? suggestCategoryForPayee(tx.payee, payeeRules) : null;

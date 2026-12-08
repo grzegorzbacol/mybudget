@@ -63,9 +63,9 @@ export async function POST(request: Request) {
       action: "import",
       entityType: "import",
       summary: `Synchronizacja banku (Enable Banking): zaimportowano ${result.imported} transakcji${
-        result.errors?.length ? `, błędów: ${result.errors.length}` : ""
-      }`,
-      details: { imported: result.imported, errors: result.errors ?? [] },
+        result.duplicates ? `, pominięto ${result.duplicates} duplikatów paragonów` : ""
+      }${result.errors?.length ? `, błędów: ${result.errors.length}` : ""}`,
+      details: { imported: result.imported, duplicates: result.duplicates ?? 0, errors: result.errors ?? [] },
       source: "bank_sync",
     });
     invalidateFamilyBudgetCache(ctx.family.id);

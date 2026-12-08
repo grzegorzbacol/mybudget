@@ -38,6 +38,41 @@ function keeperScore(tx: DuplicateScanTx, receiptLinked: ReadonlySet<string>): n
   return score;
 }
 
+export type DuplicateMatchRow = { id: string; account_id: string; date: string; amount: number };
+
+/**
+ * Matcher duplikatów dla importów: to samo konto, ta sama kwota, data ±slackDays.
+ * Każdy wiersz puli dopasowuje się najwyżej raz (jeden paragon „pochłania"
+ * jedną transakcję bankową). Używany przy imporcie z banku (pula = paragony
+ * Lidl) i przy imporcie Lidla (pula = transakcje z banku).
+ */
+export function buildDuplicateMatcher(rows: DuplicateMatchRow[], slackDays = DUPLICATE_DATE_SLACK_DAYS) {
+  const groups = new Map<string, Array<{ id: string; date: string; used: boolean }>>();
+  for (const row of rows) {
+    const key = `${row.account_id}|${money(row.amount)}`;
+    const group = groups.get(key);
+    const entry = { id: row.id, date: row.date, used: false };
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
+  return {
+    /** Id dopasowanego wiersza puli (i oznacza go jako zużyty) albo null. */
+    match(accountId: string, amount: number, date: string): string | null {
+      const group = groups.get(`${accountId}|${money(amount)}`);
+      if (!group) return null;
+      for (const entry of group) {
+        if (entry.used) continue;
+        const gap = daysBetween(entry.date, date);
+        if (gap !== null && gap <= slackDays) {
+          entry.used = true;
+          return entry.id;
+        }
+      }
+      return null;
+    },
+  };
+}
+
 /**
  * Znajduje pary duplikatów wśród już zapisanych transakcji: to samo konto,
  * ta sama kwota, data identyczna lub przesunięta o `slackDays` dni.

@@ -87,9 +87,9 @@ export async function POST(request: Request) {
       action: "import",
       entityType: "import",
       summary: `Lidl Plus: zaimportowano ${result.imported} e-paragonów${
-        result.errors?.length ? `, błędów: ${result.errors.length}` : ""
-      }`,
-      details: { imported: result.imported, errors: result.errors ?? [] },
+        result.replaced ? `, zastąpiono ${result.replaced} kopii z banku` : ""
+      }${result.errors?.length ? `, błędów: ${result.errors.length}` : ""}`,
+      details: { imported: result.imported, replaced: result.replaced ?? 0, errors: result.errors ?? [] },
       source: "lidl_sync",
     });
     invalidateFamilyBudgetCache(ctx.family.id);
@@ -131,9 +131,9 @@ async function cronSync() {
         action: "import",
         entityType: "import",
         summary: `Automatyczna synchronizacja Lidl Plus (cron): zaimportowano ${family.result.imported} e-paragonów${
-          family.result.errors.length ? `, błędów: ${family.result.errors.length}` : ""
-        }`,
-        details: { imported: family.result.imported, errors: family.result.errors },
+          family.result.replaced ? `, zastąpiono ${family.result.replaced} kopii z banku` : ""
+        }${family.result.errors.length ? `, błędów: ${family.result.errors.length}` : ""}`,
+        details: { imported: family.result.imported, replaced: family.result.replaced ?? 0, errors: family.result.errors },
         source: "lidl_sync",
       });
       invalidateFamilyBudgetCache(family.familyId);

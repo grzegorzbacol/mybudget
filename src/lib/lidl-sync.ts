@@ -11,6 +11,8 @@ import {
   type LidlReceipt,
 } from "./lidl-plus";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
+import { buildDuplicateMatcher, DUPLICATE_DATE_SLACK_DAYS } from "./duplicate-scan";
+import { ENABLE_BANKING_PROVIDER } from "./enable-banking";
 import {
   categorySplitsValid,
   mergeCategorySplitLines,
@@ -50,6 +52,8 @@ export type LidlSyncClient = {
 export type LidlSyncResult = {
   imported: number;
   skipped: number;
+  /** Usunięte bankowe kopie tych samych płatności — paragon ma pierwszeństwo. */
+  replaced: number;
   errors: string[];
   tokenRotated: boolean;
 };
@@ -288,7 +292,7 @@ export async function syncLidlReceipts(options: {
     return { error: `Nie udało się zapisać odświeżonego tokenu: ${rotateError.message}`, status: 500 };
   }
 
-  const result: LidlSyncResult = { imported: 0, skipped: 0, errors: [], tokenRotated: true };
+  const result: LidlSyncResult = { imported: 0, skipped: 0, replaced: 0, errors: [], tokenRotated: true };
 
   let summaries: Array<{ id: string; date: string | null }> = [];
   try {
@@ -368,6 +372,11 @@ export async function syncLidlReceipts(options: {
     }
   }
 
+  // Pula bankowych kopii tych samych płatności (import Enable Banking na tym
+  // samym koncie): paragon ma szczegóły zakupów, więc wygrywa — kopia z banku
+  // jest usuwana, a jej wpis dedupe zostaje (bank nie zaimportuje jej ponownie).
+  const bankMatcher = await loadBankDuplicateMatcher(supabase, familyId, accountId, receipts);
+
   // Faza 2: zbiorcza kategoryzacja pozycji (jedno wywołanie LLM); null → historia.
   const categories = await loadExpenseCategories(supabase, familyId);
   const itemCategories = await categorizeLidlItemNames(
@@ -378,6 +387,19 @@ export async function syncLidlReceipts(options: {
   // Faza 3: zapis — paragon jako wydatek, pozycje jako splity kopert.
   for (const receipt of receipts) {
     try {
+      const bankCopyId = bankMatcher.match(accountId, -money(receipt.total), receipt.date);
+      if (bankCopyId) {
+        const removed = await supabase
+          .from("transactions")
+          .delete()
+          .eq("family_id", familyId)
+          .eq("id", bankCopyId);
+        if (removed.error) {
+          result.errors.push(`Paragon ${receipt.id}: usunięcie kopii z banku — ${removed.error.message}`);
+        } else {
+          result.replaced += 1;
+        }
+      }
       const { mainCategoryId, splits } = categorizeLidlReceipt(receipt, itemCategories, categoryId);
       const payload = {
         ...buildLidlTransactionInput(receipt, accountId, mainCategoryId),
@@ -431,6 +453,56 @@ export async function syncLidlReceipts(options: {
 
   await touchLastSync(supabase, familyId);
   return result;
+}
+
+/**
+ * Matcher bankowych kopii: transakcje zaimportowane przez Enable Banking na
+ * koncie paragonów, w oknie dat nowych paragonów (±1 dzień). Nogi transferów
+ * wykluczamy; przy braku kolumny transfer_id (stary schemat) nie podmieniamy nic.
+ */
+async function loadBankDuplicateMatcher(
+  supabase: LidlSyncClient,
+  familyId: string,
+  accountId: string,
+  receipts: Array<Pick<LidlReceipt, "date">>
+) {
+  if (receipts.length === 0) return buildDuplicateMatcher([]);
+  const { data: bankRows } = await supabase
+    .from("imported_receipts")
+    .select("transaction_id")
+    .eq("family_id", familyId)
+    .eq("provider", ENABLE_BANKING_PROVIDER)
+    .not("transaction_id", "is", null);
+  const bankIds = new Set(
+    (Array.isArray(bankRows) ? bankRows : [])
+      .map((row) => (row as { transaction_id?: unknown }).transaction_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0)
+  );
+  if (bankIds.size === 0) return buildDuplicateMatcher([]);
+
+  const minDate = receipts.reduce((min, r) => (r.date < min ? r.date : min), receipts[0].date);
+  const since = new Date(Date.parse(`${minDate}T00:00:00Z`) - DUPLICATE_DATE_SLACK_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const { data: txRows, error: txError } = await supabase
+    .from("transactions")
+    .select("id, account_id, date, amount, transfer_id")
+    .eq("family_id", familyId)
+    .eq("account_id", accountId)
+    .gte("date", since);
+  if (txError) return buildDuplicateMatcher([]);
+  const pool = (Array.isArray(txRows) ? txRows : [])
+    .map((row) => row as { id?: unknown; account_id?: unknown; date?: unknown; amount?: unknown; transfer_id?: unknown })
+    .filter(
+      (row): row is { id: string; account_id: string; date: string; amount: number } =>
+        typeof row.id === "string" &&
+        bankIds.has(row.id) &&
+        row.transfer_id == null &&
+        typeof row.account_id === "string" &&
+        typeof row.date === "string" &&
+        typeof row.amount === "number"
+    );
+  return buildDuplicateMatcher(pool);
 }
 
 export type LidlRecategorizeResult = {

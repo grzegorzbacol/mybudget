@@ -70,11 +70,14 @@ export function LidlIntegrationSettings() {
 
   const sync = useMutation({
     mutationFn: async () => readJson(await fetch("/api/integrations/lidl/sync", { method: "POST" })),
-    onSuccess: (data: { imported: number; skipped: number; errors: string[] }) => {
+    onSuccess: (data: { imported: number; skipped: number; replaced?: number; errors: string[] }) => {
       if (data.imported > 0) {
         toast.success(`Zaimportowano ${data.imported} paragonów z Lidl Plus`);
       } else {
         toast.info("Brak nowych paragonów w Lidl Plus");
+      }
+      if (data.replaced) {
+        toast.info(`Paragony zastąpiły ${data.replaced} bankowych kopii tych samych płatności`);
       }
       if (data.errors?.length) {
         const detail = data.errors[0] ? ` — ${data.errors[0].slice(0, 160)}` : "";
