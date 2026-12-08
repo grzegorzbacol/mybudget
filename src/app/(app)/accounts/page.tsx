@@ -274,15 +274,6 @@ export default function AccountsPage() {
     ? checkBudgetMonthAccounts(budget, accountsAsOfBudgetMonth)
     : null;
 
-  const clearedByAccount = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const tx of transactions ?? []) {
-      if (!tx.cleared) continue;
-      map.set(tx.account_id, (map.get(tx.account_id) ?? 0) + Number(tx.amount));
-    }
-    return map;
-  }, [transactions]);
-
   const chartData = (() => {
     if (!accounts?.length || !transactions?.length) return [];
     const balances: Record<string, number> = {};
@@ -303,8 +294,6 @@ export default function AccountsPage() {
 
   const renderAccount = (account: Account) => {
     const shown = truthById.get(account.id) ?? account;
-    const cleared = clearedByAccount.get(account.id) ?? 0;
-    const uncleared = Number(shown.balance) - cleared;
     return (
       <Card key={account.id}>
         <CardContent className="p-4">
@@ -319,10 +308,6 @@ export default function AccountsPage() {
             <div className="flex flex-wrap items-center justify-end gap-2">
               <div className="text-right">
                 <p className="text-lg font-bold">{formatCurrency(displayBalance(shown))}</p>
-                <p className="text-xs text-muted-foreground">
-                  Uzgodnione {formatCurrency(cleared)}
-                  {Math.abs(uncleared) > 0.001 ? ` · w drodze ${formatCurrency(uncleared)}` : ""}
-                </p>
               </div>
               <Button
                 variant="outline"

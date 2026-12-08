@@ -332,16 +332,6 @@ function TransactionDetailBody({
                   : "Ręczne"}
           </span>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-muted-foreground">Uzgodnienie</span>
-          <Button
-            variant={transaction.cleared ? "default" : "outline"}
-            size="sm"
-            onClick={() => updateTx.mutate({ id: transaction.id, cleared: !transaction.cleared })}
-          >
-            {transaction.cleared ? "Uzgodniona (C)" : "Nieuzgodniona (U)"}
-          </Button>
-        </div>
       </div>
 
       {transaction.receipt_url && (

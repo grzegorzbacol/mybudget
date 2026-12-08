@@ -73,7 +73,6 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
   const [accountId, setAccountId] = useState(prefill?.accountId ?? "");
   const [toAccountId, setToAccountId] = useState("");
   const [categoryId, setCategoryId] = useState(prefill?.categoryId ?? "");
-  const [cleared, setCleared] = useState(false);
   const [splitMode, setSplitMode] = useState<"none" | "equal" | "custom">("none");
   const [splitUnit, setSplitUnit] = useState<"pln" | "pct">("pln");
   const [customAmounts, setCustomAmounts] = useState<Record<string, string>>({});
@@ -111,7 +110,6 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
     setCategoryId(source?.categoryId ?? "");
     setAccountId(source?.accountId ?? "");
     setReceiptUrl(source?.receiptUrl ?? "");
-    setCleared(editTransaction?.cleared ?? false);
     setMemo(editTransaction?.memo ?? "");
     setToAccountId(editTransaction?.transfer_account_id ?? "");
     setSplitMode("none");
@@ -301,7 +299,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
         amount: absAmount,
         date,
         memo,
-        cleared,
+        cleared: true,
         category_id: trackingTransfer ? categoryId || null : null,
         replace_transaction_id: editTransaction?.id,
       });
@@ -342,7 +340,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
         memo,
         date,
         source: "manual" as const,
-        cleared,
+        cleared: true,
         receipt_url: receiptUrl || null,
         paid_by: paidBy || currentUserId || null,
         splits,
@@ -682,11 +680,6 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
             <Label>Notatka</Label>
             <Input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="Opcjonalnie" />
           </div>
-
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={cleared} onChange={(e) => setCleared(e.target.checked)} />
-            Uzgodniona (cleared)
-          </label>
 
           {type === "expense" && (members?.length ?? 0) > 1 && (
             <div className="space-y-2 rounded-lg border p-3">

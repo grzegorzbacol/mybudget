@@ -24,7 +24,6 @@ import {
   useTransactions,
   useBulkUpdateCategory,
   useBulkDeleteTransactions,
-  useUpdateTransaction,
   useApplyCategoryMap,
 } from "@/hooks/use-transactions";
 import { isTransferTx } from "@/lib/budget";
@@ -97,7 +96,6 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const bulkUpdate = useBulkUpdateCategory();
   const bulkDelete = useBulkDeleteTransactions();
   const applyRules = useApplyCategoryMap();
-  const updateTx = useUpdateTransaction();
   const enterScheduled = useEnterScheduled();
   const { data: familyData } = useFamily();
   const supabase = createClient();
@@ -493,22 +491,6 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                 aria-label={`Zaznacz ${title}`}
               />
             </div>
-            <button
-              type="button"
-              title={t.cleared ? "Uzgodniona — kliknij, aby cofnąć" : "Nieuzgodniona — kliknij, aby uzgodnić"}
-              onClick={(e) => {
-                e.stopPropagation();
-                updateTx.mutate({ id: t.id, cleared: !t.cleared });
-              }}
-              className={cn(
-                "my-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold",
-                t.cleared
-                  ? "border-success bg-success text-success-foreground"
-                  : "border-muted-foreground/40 text-muted-foreground"
-              )}
-            >
-              {t.cleared ? "C" : "U"}
-            </button>
             <button
               type="button"
               onClick={() => openDetail(t)}
