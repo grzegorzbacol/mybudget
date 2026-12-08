@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -55,6 +56,17 @@ export async function POST(request: Request) {
   }
 
   if (result.imported > 0) {
+    await logActivity(ctx.supabase, {
+      familyId: ctx.family.id,
+      userId: ctx.user.id,
+      action: "import",
+      entityType: "import",
+      summary: `Synchronizacja banku (Enable Banking): zaimportowano ${result.imported} transakcji${
+        result.errors?.length ? `, błędów: ${result.errors.length}` : ""
+      }`,
+      details: { imported: result.imported, errors: result.errors ?? [] },
+      source: "bank_sync",
+    });
     invalidateFamilyBudgetCache(ctx.family.id);
   }
   return NextResponse.json(result);
@@ -89,6 +101,16 @@ async function cronSync() {
     }
     if (family.result.imported > 0) {
       imported += family.result.imported;
+      await logActivity(admin, {
+        familyId: family.familyId,
+        action: "import",
+        entityType: "import",
+        summary: `Automatyczna synchronizacja banku (cron): zaimportowano ${family.result.imported} transakcji${
+          family.result.errors.length ? `, błędów: ${family.result.errors.length}` : ""
+        }`,
+        details: { imported: family.result.imported, errors: family.result.errors },
+        source: "bank_sync",
+      });
       invalidateFamilyBudgetCache(family.familyId);
     }
     errors += family.result.errors.length;

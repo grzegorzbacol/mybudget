@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { deleteFamilyTransactions } from "@/lib/transaction-delete";
@@ -26,6 +27,15 @@ export async function POST(request: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "delete",
+    entityType: "transaction",
+    summary: `Usunięto zbiorczo ${result.deleted} transakcji`,
+    details: { ids: parsed.data.ids, deleted: result.deleted },
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json({ ok: true, deleted: result.deleted });

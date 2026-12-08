@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { planStoredPayeeRepairs } from "@/lib/display-payee";
@@ -62,6 +63,17 @@ export async function POST() {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
     repaired += 1;
+  }
+
+  if (repaired > 0) {
+    await logActivity(ctx.supabase, {
+      familyId: ctx.family.id,
+      userId: ctx.user.id,
+      action: "repair",
+      entityType: "transaction",
+      summary: `Naprawiono nazwy odbiorców przy ${repaired} transakcjach`,
+      details: { repaired },
+    });
   }
 
   const byId = new Map(patches.map((patch) => [patch.id, patch]));

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { CREDIT_OVERPAY_MESSAGE, creditLedgerWouldGoPositive } from "@/lib/credit-cards";
@@ -141,6 +142,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: converted.error }, { status: 500 });
     }
 
+    await logActivity(ctx.supabase, {
+      familyId: ctx.family.id,
+      userId: ctx.user.id,
+      action: "transfer",
+      entityType: "transaction",
+      entityId: replace_transaction_id,
+      summary: `Zamieniono transakcję na transfer ${plnAmount(amount)}: ${from.name} → ${to.name}`,
+      details: { amount, date, from_account_id, to_account_id, replaced: replace_transaction_id },
+    });
+
     invalidateFamilyBudgetCache(ctx.family.id);
     return NextResponse.json(converted.data);
   }
@@ -153,6 +164,15 @@ export async function POST(request: Request) {
   if (!created.data) {
     return NextResponse.json({ error: created.error }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "transfer",
+    entityType: "transaction",
+    summary: `Transfer ${plnAmount(amount)}: ${from.name} → ${to.name}`,
+    details: { amount, date, from_account_id, to_account_id },
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json(created.data);

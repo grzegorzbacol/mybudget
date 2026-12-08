@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { parseBankFile } from "@/lib/ofx-import";
 import { planImportedPayeeUpdates } from "@/lib/csv-import";
@@ -93,6 +94,17 @@ export async function POST(request: Request) {
   const taggedInserts = plan.inserts;
 
   if (taggedInserts.length === 0) {
+    if (updated > 0) {
+      await logActivity(ctx.supabase, {
+        familyId: ctx.family.id,
+        userId: ctx.user.id,
+        action: "import",
+        entityType: "import",
+        summary: `Import CSV: uzupełniono nazwy przy ${updated} istniejących transakcjach (0 nowych, ${plan.skipped} pominiętych)`,
+        details: { imported: 0, updated, skipped: plan.skipped, account_id: parsed.data.account_id },
+        source: "import_csv",
+      });
+    }
     return NextResponse.json({
       imported: 0,
       updated,
@@ -125,6 +137,22 @@ export async function POST(request: Request) {
   if (!created.data) {
     return NextResponse.json({ error: created.error }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "import",
+    entityType: "import",
+    summary: `Import CSV/OFX: ${created.data.length} nowych transakcji, ${updated} zaktualizowanych, ${plan.skipped} pominiętych (duplikaty)`,
+    details: {
+      imported: created.data.length,
+      updated,
+      skipped: plan.skipped,
+      skipped_before_start: skippedBeforeStart,
+      account_id: parsed.data.account_id,
+    },
+    source: "import_csv",
+  });
 
   return NextResponse.json({
     imported: created.data.length,

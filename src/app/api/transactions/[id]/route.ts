@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache, postedInflowCategoryId } from "@/lib/budget-read";
 import { CREDIT_OVERPAY_MESSAGE, creditLedgerWouldGoPositive } from "@/lib/credit-cards";
@@ -255,6 +256,20 @@ export async function PATCH(
     await replaceCategorySplits(ctx.supabase, ctx.family.id, id, categorySplits);
   }
 
+  const changedFields = Object.keys(patch);
+  if (categorySplits) changedFields.push("category_splits");
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "update",
+    entityType: "transaction",
+    entityId: id,
+    summary: `Zmieniono transakcję (${changedFields.join(", ") || "bez zmian"})${
+      patch.amount != null ? `: nowa kwota ${plnAmount(Number(patch.amount))}` : ""
+    }`,
+    details: { patch, previous_amount: current.amount, previous_date: current.date },
+  });
+
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json(data ?? { id, ...patch });
 }
@@ -273,10 +288,29 @@ export async function DELETE(
     return NextResponse.json({ error: "Nie znaleziono transakcji" }, { status: 404 });
   }
 
+  const { data: doomed } = await ctx.supabase
+    .from("transactions")
+    .select("payee, amount, date")
+    .eq("id", id)
+    .eq("family_id", ctx.family.id)
+    .maybeSingle();
+
   const result = await deleteFamilyTransaction(ctx.supabase, ctx.family.id, id);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "delete",
+    entityType: "transaction",
+    entityId: id,
+    summary: doomed
+      ? `Usunięto transakcję: ${doomed.payee || "(bez odbiorcy)"} ${plnAmount(Number(doomed.amount))} z ${doomed.date}`
+      : "Usunięto transakcję",
+    details: doomed ?? {},
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json({ ok: true });

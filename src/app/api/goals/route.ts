@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { insertRowWithSchemaRepair, isGoalTypeCheckError } from "@/lib/schema-write";
 import { goalSchema } from "@/lib/validators";
@@ -48,6 +49,21 @@ export async function POST(request: Request) {
   if (!created.data) {
     return NextResponse.json({ error: created.error }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "create",
+    entityType: "goal",
+    entityId: (created.data as { id?: string }).id ?? null,
+    summary: `Dodano cel ${plnAmount(parsed.data.target_amount)} (${parsed.data.type})`,
+    details: {
+      category_id: parsed.data.category_id,
+      target_amount: parsed.data.target_amount,
+      target_date: parsed.data.target_date ?? null,
+      type: parsed.data.type,
+    },
+  });
 
   return NextResponse.json(
     created.warning ? { ...(created.data as object), warning: created.warning } : created.data,

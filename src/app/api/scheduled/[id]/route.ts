@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { markScheduledPaid } from "@/lib/payments-write";
@@ -36,6 +37,18 @@ export async function PATCH(
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "update",
+    entityType: "scheduled",
+    entityId: id,
+    summary: `Zmieniono płatność cykliczną${
+      (data as { payee?: string })?.payee ? ` „${(data as { payee?: string }).payee}”` : ""
+    } (${Object.keys(parsed.data).join(", ") || "bez zmian"})`,
+    details: { patch: parsed.data },
+  });
+
   return NextResponse.json(data);
 }
 
@@ -49,6 +62,12 @@ export async function DELETE(
   }
 
   const { id } = await params;
+  const { data: doomed } = await ctx.supabase
+    .from("scheduled_transactions")
+    .select("payee, amount")
+    .eq("id", id)
+    .eq("family_id", ctx.family.id)
+    .maybeSingle();
   const { error } = await ctx.supabase
     .from("scheduled_transactions")
     .delete()
@@ -58,6 +77,16 @@ export async function DELETE(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "delete",
+    entityType: "scheduled",
+    entityId: id,
+    summary: `Usunięto płatność cykliczną${doomed ? ` „${doomed.payee}”` : ""}`,
+    details: doomed ?? {},
+  });
 
   return NextResponse.json({ ok: true });
 }
@@ -82,6 +111,17 @@ export async function POST(
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "pay",
+    entityType: "scheduled",
+    entityId: id,
+    summary: "Oznaczono płatność cykliczną jako opłaconą (z transakcją)",
+    details: { transaction_id: result.transactionId ?? null },
+  });
+
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json(result.rule);
 }

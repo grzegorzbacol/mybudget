@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { todayIso } from "@/lib/format";
 import { computeMemberNets, pairwiseDebts } from "@/lib/splits";
@@ -94,6 +95,20 @@ export async function POST(request: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "settle",
+    entityType: "settlement",
+    entityId: (data as { id?: string })?.id ?? null,
+    summary: `Rozliczenie ${plnAmount(parsed.data.amount)} między domownikami`,
+    details: {
+      from_user_id: parsed.data.from_user_id,
+      to_user_id: parsed.data.to_user_id,
+      amount: parsed.data.amount,
+    },
+  });
 
   return NextResponse.json(data);
 }

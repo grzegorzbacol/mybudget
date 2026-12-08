@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { isAccountId } from "@/lib/account-delete-policy";
 import { deleteAccountRow, updateAccountRow } from "@/lib/accounts";
@@ -73,6 +74,16 @@ export async function PATCH(
     invalidateFamilyBudgetCache(ctx.family.id);
   }
 
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "update",
+    entityType: "account",
+    entityId: id,
+    summary: `Zmieniono konto „${result.account.name}” (${Object.keys(parsed.data).join(", ") || "bez zmian"})`,
+    details: { patch: parsed.data, previous_name: previous.account?.name },
+  });
+
   return NextResponse.json(result.warning ? { ...result.account, warning: result.warning } : result.account);
 }
 
@@ -91,6 +102,12 @@ export async function DELETE(
   }
 
   const force = await readForceFlag(request);
+  const { data: doomed } = await ctx.supabase
+    .from("accounts")
+    .select("name, type")
+    .eq("id", id)
+    .eq("family_id", ctx.family.id)
+    .maybeSingle();
   const result = await deleteAccountRow(ctx.supabase, {
     familyId: ctx.family.id,
     accountId: id,
@@ -111,6 +128,16 @@ export async function DELETE(
     }
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "delete",
+    entityType: "account",
+    entityId: id,
+    summary: `Usunięto konto${doomed ? ` „${doomed.name}”` : ""}${force ? " (wymuszone, z powiązanymi danymi)" : ""}`,
+    details: { force, mode: result.mode, counts: result.counts },
+  });
 
   return NextResponse.json({
     ok: true,

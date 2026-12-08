@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { polishPaymentsWarning } from "@/lib/payments-http";
@@ -57,6 +58,22 @@ export async function POST(request: Request) {
       { status: result.status }
     );
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "pay",
+    entityType: "scheduled",
+    entityId: parsed.data.scheduled_id,
+    summary: `Opłacono płatność${
+      (result.rule as { payee?: string })?.payee ? ` „${(result.rule as { payee?: string }).payee}”` : ""
+    }${parsed.data.due_date ? ` za ${parsed.data.due_date}` : ""}`,
+    details: {
+      due_date: parsed.data.due_date ?? null,
+      transaction_id: result.transactionId ?? null,
+      create_transaction: parsed.data.create_transaction ?? null,
+    },
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json({

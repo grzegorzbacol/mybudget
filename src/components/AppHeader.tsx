@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useFamily } from "@/hooks/use-family";
 import { ThemeToggle } from "./ThemeToggle";
 import { Button } from "./ui/button";
-import { Settings, Users, BarChart3, ClipboardCheck, Wallet } from "lucide-react";
+import { Settings, Users, BarChart3, ClipboardCheck, History, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
@@ -70,6 +70,11 @@ export function AppHeader() {
           <Button variant="ghost" size="icon" asChild>
             <Link href="/household" aria-label="Wspólny budżet">
               <Users className="h-5 w-5" />
+            </Link>
+          </Button>
+          <Button variant="ghost" size="icon" asChild>
+            <Link href="/history" aria-label="Historia zmian">
+              <History className="h-5 w-5" />
             </Link>
           </Button>
           <Button variant="ghost" size="icon" asChild>

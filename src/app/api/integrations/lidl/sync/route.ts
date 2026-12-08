@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -43,6 +44,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: outcome.error }, { status: outcome.status });
     }
     if (outcome.updated > 0) {
+      await logActivity(ctx.supabase, {
+        familyId: ctx.family.id,
+        userId: ctx.user.id,
+        action: "update",
+        entityType: "import",
+        summary: `Lidl Plus: wsteczna kategoryzacja ${outcome.updated} paragonów`,
+        details: { updated: outcome.updated },
+        source: "lidl_sync",
+      });
       invalidateFamilyBudgetCache(ctx.family.id);
     }
     return NextResponse.json(outcome);
@@ -71,6 +81,17 @@ export async function POST(request: Request) {
   }
 
   if (result.imported > 0) {
+    await logActivity(ctx.supabase, {
+      familyId: ctx.family.id,
+      userId: ctx.user.id,
+      action: "import",
+      entityType: "import",
+      summary: `Lidl Plus: zaimportowano ${result.imported} e-paragonów${
+        result.errors?.length ? `, błędów: ${result.errors.length}` : ""
+      }`,
+      details: { imported: result.imported, errors: result.errors ?? [] },
+      source: "lidl_sync",
+    });
     invalidateFamilyBudgetCache(ctx.family.id);
   }
   return NextResponse.json(result);
@@ -105,6 +126,16 @@ async function cronSync() {
     }
     if (family.result.imported > 0) {
       imported += family.result.imported;
+      await logActivity(admin, {
+        familyId: family.familyId,
+        action: "import",
+        entityType: "import",
+        summary: `Automatyczna synchronizacja Lidl Plus (cron): zaimportowano ${family.result.imported} e-paragonów${
+          family.result.errors.length ? `, błędów: ${family.result.errors.length}` : ""
+        }`,
+        details: { imported: family.result.imported, errors: family.result.errors },
+        source: "lidl_sync",
+      });
       invalidateFamilyBudgetCache(family.familyId);
     }
     errors += family.result.errors.length;

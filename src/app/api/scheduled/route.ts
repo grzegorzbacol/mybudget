@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { CUSTOM_INTERVAL_MISSING_MESSAGE, customIntervalLost } from "@/lib/payments";
 import { isMissingRelationError } from "@/lib/schema";
@@ -90,6 +91,16 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ error: CUSTOM_INTERVAL_MISSING_MESSAGE }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "create",
+    entityType: "scheduled",
+    entityId: (created.data as { id?: string }).id ?? null,
+    summary: `Dodano płatność cykliczną: ${parsed.data.payee || "(bez odbiorcy)"} ${plnAmount(parsed.data.amount)} (${parsed.data.frequency})`,
+    details: { amount: parsed.data.amount, frequency: parsed.data.frequency, next_date: parsed.data.next_date },
+  });
 
   return NextResponse.json(created.data);
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { fetchFamilyCategories, invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { normalizeCategoryIcon, uniqueGroupNames } from "@/lib/categories";
@@ -63,6 +64,16 @@ export async function POST(request: Request) {
   if (!created.data) {
     return NextResponse.json({ error: created.error }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "create",
+    entityType: "category",
+    entityId: (created.data as { id?: string }).id ?? null,
+    summary: `Dodano kopertę „${parsed.data.name}” w grupie „${parsed.data.group_name}”`,
+    details: { group_name: parsed.data.group_name, kind: parsed.data.kind ?? "expense" },
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json(

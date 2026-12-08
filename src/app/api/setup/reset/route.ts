@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { isMissingRelationError } from "@/lib/schema";
 
@@ -50,6 +51,16 @@ export async function POST() {
       { status: 500 }
     );
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "reset",
+    entityType: "family",
+    entityId: ctx.family.id,
+    summary: "Wyzerowano dane budżetu (transakcje, przydziały, cele, rozliczenia; salda kont = 0)",
+    details: { tables: TABLES_TO_CLEAR },
+  });
 
   return NextResponse.json({ ok: true });
 }

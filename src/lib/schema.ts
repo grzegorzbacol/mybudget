@@ -549,6 +549,41 @@ WHERE a.type = 'credit'
   `CREATE UNIQUE INDEX IF NOT EXISTS budget_categories_payment_account_uidx
 ON public.budget_categories (payment_account_id)
 WHERE payment_account_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS activity_log (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  family_id uuid NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  user_id uuid,
+  action text NOT NULL,
+  entity_type text NOT NULL,
+  entity_id text,
+  summary text NOT NULL,
+  details jsonb NOT NULL DEFAULT '{}'::jsonb,
+  source text NOT NULL DEFAULT 'app',
+  created_at timestamptz NOT NULL DEFAULT now()
+)`,
+  `CREATE INDEX IF NOT EXISTS idx_activity_log_family_created ON activity_log(family_id, created_at DESC)`,
+  `ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY`,
+  `DO $$
+BEGIN
+  CREATE POLICY "Family scoped select" ON activity_log
+    FOR SELECT USING (family_id IN (SELECT get_user_family_ids()));
+  CREATE POLICY "Family scoped insert" ON activity_log
+    FOR INSERT WITH CHECK (family_id IN (SELECT get_user_family_ids()));
+EXCEPTION
+  WHEN undefined_function THEN NULL;
+  WHEN duplicate_object THEN NULL;
+  WHEN others THEN NULL;
+END $$`,
+  `DO $$
+BEGIN
+  GRANT SELECT, INSERT ON TABLE public.activity_log
+    TO anon, authenticated, service_role;
+EXCEPTION
+  WHEN undefined_object THEN NULL;
+  WHEN undefined_table THEN NULL;
+  WHEN insufficient_privilege THEN NULL;
+  WHEN others THEN NULL;
+END $$`,
   `NOTIFY pgrst, 'reload schema'`,
 ] as const;
 

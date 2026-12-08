@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createSession, getEnableBankingConfig } from "@/lib/enable-banking";
 import { loadBankIntegration, saveBankCredentials, type BankSyncClient } from "@/lib/enable-banking-sync";
@@ -69,6 +70,17 @@ export async function GET(request: Request) {
     if (saved.error) {
       return redirectToSettings(request, "error", saved.error);
     }
+
+    await logActivity(ctx.supabase, {
+      familyId: ctx.family.id,
+      userId: ctx.user.id,
+      action: "connect",
+      entityType: "integration",
+      entityId: "enablebanking",
+      summary: `Połączono bank przez Enable Banking${current.aspsp_name ? ` (${current.aspsp_name})` : ""}`,
+      details: { aspsp_name: current.aspsp_name ?? null, accounts: session.accounts.length },
+    });
+
     return redirectToSettings(request, "connected");
   } catch (error) {
     return redirectToSettings(

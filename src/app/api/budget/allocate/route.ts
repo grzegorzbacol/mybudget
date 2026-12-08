@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { saveCategoryAllocated } from "@/lib/allocation-write";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
@@ -57,6 +58,22 @@ export async function POST(request: Request) {
     if (!saved.ok) {
       return NextResponse.json({ error: saved.error }, { status: 500 });
     }
+
+    const { data: categoryRow } = await ctx.supabase
+      .from("budget_categories")
+      .select("name")
+      .eq("id", category_id)
+      .eq("family_id", ctx.family.id)
+      .maybeSingle();
+    await logActivity(ctx.supabase, {
+      familyId: ctx.family.id,
+      userId: ctx.user.id,
+      action: "allocate",
+      entityType: "allocation",
+      entityId: category_id,
+      summary: `Przydzielono ${plnAmount(allocated)} na kopertę${categoryRow ? ` „${categoryRow.name}”` : ""} (${month}/${year})`,
+      details: { category_id, year, month, allocated, rollover },
+    });
 
     invalidateFamilyBudgetCache(ctx.family.id);
     return NextResponse.json(saved.data);

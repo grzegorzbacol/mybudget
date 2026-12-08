@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import {
@@ -191,6 +192,22 @@ export async function POST(request: Request) {
   }
 
   if (ledgerFresh.length > 0 || transferred > 0) {
+    await logActivity(ctx.supabase, {
+      familyId: ctx.family.id,
+      userId: ctx.user.id,
+      action: "import",
+      entityType: "import",
+      summary: `Import ze screena banku na konto „${account.name}”: ${ledgerFresh.length} transakcji${
+        transferred > 0 ? `, ${transferred} transferów Spare change` : ""
+      }`,
+      details: {
+        imported: ledgerFresh.length,
+        transferred,
+        skipped: parsed.data.rows.length - ledgerFresh.length - spareFresh.length,
+        account_id: parsed.data.account_id,
+      },
+      source: "import_screenshot",
+    });
     invalidateFamilyBudgetCache(ctx.family.id);
   }
 

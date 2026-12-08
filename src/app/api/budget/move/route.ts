@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext, getOrCreateAllocation } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { moveMoneySchema } from "@/lib/validators";
@@ -50,6 +51,21 @@ export async function POST(request: Request) {
   if (toError) {
     return NextResponse.json({ error: toError.message }, { status: 500 });
   }
+
+  const { data: pair } = await ctx.supabase
+    .from("budget_categories")
+    .select("id, name")
+    .eq("family_id", ctx.family.id)
+    .in("id", [from_category_id, to_category_id]);
+  const nameOf = (id: string) => pair?.find((c) => c.id === id)?.name ?? "?";
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "move",
+    entityType: "allocation",
+    summary: `Przeniesiono ${plnAmount(value)} z koperty „${nameOf(from_category_id)}” do „${nameOf(to_category_id)}” (${month}/${year})`,
+    details: { from_category_id, to_category_id, amount: value, year, month },
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json({ ok: true });

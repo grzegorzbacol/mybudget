@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createAccountRow } from "@/lib/accounts";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
@@ -59,6 +60,16 @@ export async function POST(request: Request) {
     await ensureCreditPaymentCategoryForAccount(ctx.supabase, ctx.family.id, created.account);
     invalidateFamilyBudgetCache(ctx.family.id);
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "create",
+    entityType: "account",
+    entityId: created.account.id,
+    summary: `Dodano konto „${created.account.name}” (${created.account.type}), saldo startowe ${plnAmount(Number(created.account.balance ?? 0))}`,
+    details: { type: created.account.type, balance: created.account.balance, on_budget: created.account.on_budget },
+  });
 
   return NextResponse.json(
     created.warning ? { ...created.account, warning: created.warning } : created.account,

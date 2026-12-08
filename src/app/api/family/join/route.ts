@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { familyJoinSchema } from "@/lib/validators";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -50,6 +51,16 @@ export async function POST(request: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  await logActivity(admin, {
+    familyId: family.id,
+    userId: user.id,
+    action: "create",
+    entityType: "family",
+    entityId: family.id,
+    summary: "Nowy domownik dołączył do budżetu (kod zaproszenia)",
+    details: { user_id: user.id },
+  });
 
   return NextResponse.json({ family_id: family.id });
 }

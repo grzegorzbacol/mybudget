@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { deleteLidlIntegration, loadLidlIntegration, saveLidlIntegration, type LidlSyncClient } from "@/lib/lidl-sync";
 
@@ -64,6 +65,17 @@ export async function POST(request: Request) {
   if (saved.error) {
     return NextResponse.json({ error: saved.error }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "connect",
+    entityType: "integration",
+    entityId: "lidl",
+    summary: "Połączono integrację Lidl Plus (e-paragony)",
+    details: { account_id: parsed.data.account_id },
+  });
+
   return NextResponse.json({ ok: true });
 }
 
@@ -76,5 +88,15 @@ export async function DELETE() {
   if (removed.error) {
     return NextResponse.json({ error: removed.error }, { status: 500 });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "disconnect",
+    entityType: "integration",
+    entityId: "lidl",
+    summary: "Odłączono integrację Lidl Plus",
+  });
+
   return NextResponse.json({ ok: true });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity, plnAmount } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache, postedInflowCategoryId } from "@/lib/budget-read";
 import { CREDIT_OVERPAY_MESSAGE, creditLedgerWouldGoPositive } from "@/lib/credit-cards";
@@ -95,6 +96,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: splitWrite.error }, { status: 500 });
     }
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "create",
+    entityType: "transaction",
+    entityId: data.id,
+    summary: `Dodano transakcję: ${payload.payee || "(bez odbiorcy)"} ${plnAmount(payload.amount)}`,
+    details: { amount: payload.amount, date: payload.date, payee: payload.payee, account_id: payload.account_id },
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json(

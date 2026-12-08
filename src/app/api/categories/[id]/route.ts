@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { deleteCategoryRow, isCategoryId } from "@/lib/categories";
@@ -62,6 +63,18 @@ export async function PATCH(
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "update",
+    entityType: "category",
+    entityId: id,
+    summary: `Zmieniono kopertę${
+      (result.category as { name?: string })?.name ? ` „${(result.category as { name?: string }).name}”` : ""
+    } (${Object.keys(parsed.data).join(", ") || "bez zmian"})`,
+    details: { patch: parsed.data },
+  });
+
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json(result.category);
 }
@@ -81,6 +94,12 @@ export async function DELETE(
   }
 
   const force = await readForceFlag(request);
+  const { data: doomed } = await ctx.supabase
+    .from("budget_categories")
+    .select("name, group_name")
+    .eq("id", id)
+    .eq("family_id", ctx.family.id)
+    .maybeSingle();
   const result = await deleteCategoryRow(ctx.supabase, {
     familyId: ctx.family.id,
     categoryId: id,
@@ -100,6 +119,16 @@ export async function DELETE(
     }
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+
+  await logActivity(ctx.supabase, {
+    familyId: ctx.family.id,
+    userId: ctx.user.id,
+    action: "delete",
+    entityType: "category",
+    entityId: id,
+    summary: `Usunięto kopertę${doomed ? ` „${doomed.name}”` : ""}${force ? " (wymuszone)" : ""}`,
+    details: { force, mode: result.mode, counts: result.counts, group_name: doomed?.group_name },
+  });
 
   invalidateFamilyBudgetCache(ctx.family.id);
   return NextResponse.json({
