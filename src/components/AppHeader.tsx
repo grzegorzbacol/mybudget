@@ -16,6 +16,7 @@ const navItems = [
   { href: "/wealth", label: "Majątek" },
   { href: "/accounts", label: "Konta" },
   { href: "/savings", label: "Oszczędności" },
+  { href: "/import", label: "Import" },
 ];
 
 export function AppHeader() {

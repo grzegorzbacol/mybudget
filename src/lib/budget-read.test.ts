@@ -601,12 +601,42 @@ describe("ensureFamilyCategories", () => {
     expect(inserted).toHaveLength(DEFAULT_CATEGORIES.length);
   });
 
-  it("does not insert when categories already exist", async () => {
+  it("does not insert when an income category already exists", async () => {
     const insert = vi.fn();
     const supabase = { from: () => ({ insert }) };
-    const existing = [{ id: "zyw", family_id: "f1", group_name: "Żywność", name: "Zakupy" }] as BudgetCategory[];
+    const existing = [
+      { id: "zyw", family_id: "f1", group_name: "Żywność", name: "Zakupy" },
+      { id: "wyn", family_id: "f1", group_name: "Przychody", name: "Wynagrodzenie", kind: "income" },
+    ] as BudgetCategory[];
     await expect(ensureFamilyCategories(supabase as never, "f1", existing)).resolves.toEqual(existing);
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("seeds only income defaults when the family has envelopes but no income category", async () => {
+    const inserted: Array<Record<string, unknown>> = [];
+    const supabase = {
+      from: () => {
+        const query = {
+          insert: (rows: Array<Record<string, unknown>>) => {
+            inserted.push(...rows);
+            return query;
+          },
+          select: () => query,
+          then: (resolve: (value: unknown) => void, reject?: (reason: unknown) => void) =>
+            Promise.resolve({
+              data: inserted.map((c, i) => ({ id: `i${i}`, ...c })),
+              error: null,
+            }).then(resolve, reject),
+        };
+        return query;
+      },
+    };
+    const existing = [{ id: "zyw", family_id: "f1", group_name: "Żywność", name: "Zakupy" }] as BudgetCategory[];
+
+    const categories = await ensureFamilyCategories(supabase as never, "f1", existing);
+    expect(inserted.every((c) => c.kind === "income")).toBe(true);
+    expect(inserted.map((c) => c.name)).toContain("Wynagrodzenie");
+    expect(categories.map((c) => c.name)).toEqual(expect.arrayContaining(["Zakupy", "Wynagrodzenie"]));
   });
 });
 

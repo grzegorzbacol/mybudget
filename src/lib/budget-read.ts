@@ -11,6 +11,8 @@ import {
   expandCategorySplits,
   isCreditPaymentCategory,
   isExpenseCategory,
+  isIncomeCategoryName,
+  isIncomeGroupName,
   isLiabilityAccountType,
   isTransferTx,
   ledgerHistoryBuckets,
@@ -165,14 +167,25 @@ export async function ensureFamilyCategories(
   familyId: string,
   existing: BudgetCategory[]
 ): Promise<BudgetCategory[]> {
-  if (existing.length) return existing;
+  const hasIncome = existing.some(
+    (category) =>
+      category.kind === "income" ||
+      isIncomeGroupName(category.group_name) ||
+      isIncomeCategoryName(category.name)
+  );
+  const missing = existing.length
+    ? hasIncome
+      ? []
+      : DEFAULT_CATEGORIES.filter((category) => category.kind === "income")
+    : DEFAULT_CATEGORIES;
+  if (!missing.length) return existing;
   const inserted = await insertRowsWithSchemaRepair(
     async (rows) => supabase.from("budget_categories").insert(rows).select(),
-    DEFAULT_CATEGORIES.map((category) => ({ ...category, family_id: familyId })),
+    missing.map((category) => ({ ...category, family_id: familyId })),
     ["kind"]
   );
   const created = (inserted.data ?? []) as BudgetCategory[];
-  return created.length ? created : existing;
+  return created.length ? [...existing, ...created] : existing;
 }
 
 function fetchRestRows(supabase: Supabase, familyId: string) {

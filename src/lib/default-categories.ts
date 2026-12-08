@@ -1,4 +1,5 @@
 export const DEFAULT_CATEGORIES = [
+  { group_name: "Przychody", name: "Wynagrodzenie", icon: "💰", color: "#16a34a", sort_order: 1, kind: "income" },
   { group_name: "Życie codzienne", name: "Zakupy spożywcze", icon: "🛒", color: "#f59e0b", sort_order: 10, kind: "expense" },
   { group_name: "Życie codzienne", name: "Restauracje", icon: "🍽️", color: "#d97706", sort_order: 11, kind: "expense" },
   { group_name: "Życie codzienne", name: "Chemia / higiena", icon: "🧼", color: "#ea580c", sort_order: 12, kind: "expense" },

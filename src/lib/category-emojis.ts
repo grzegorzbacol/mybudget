@@ -256,7 +256,7 @@ export const CATEGORY_EMOJI_CATALOG: CategoryEmojiEntry[] = [
   entry("⌚", "clothes", "zegarek"),
   entry("🕶️", "clothes", "okulary przeciwsłoneczne"),
 
-  entry("💰", "money", "pieniadze kasa oszczednosci"),
+  entry("💰", "money", "pieniadze kasa oszczednosci wynagrodzenie pensja wyplata przychod"),
   entry("💵", "money", "dolar gotowka"),
   entry("💶", "money", "euro gotowka"),
   entry("💳", "money", "karta platnicza blik"),
