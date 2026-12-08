@@ -3,10 +3,12 @@ import { createVerify, generateKeyPairSync } from "node:crypto";
 import {
   consentValidUntil,
   fallbackExternalId,
+  fetchSessionAccounts,
   parseEbTransaction,
   signEnableBankingJwt,
   MAX_CONSENT_SECONDS,
   getEnableBankingConfig,
+  type EnableBankingConfig,
 } from "./enable-banking";
 import {
   computeDateFrom,
@@ -155,6 +157,47 @@ describe("parseEbTransaction", () => {
       "Revolut"
     );
     expect(revolut?.payee).toBe("Revolut");
+  });
+});
+
+describe("fetchSessionAccounts", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const config: EnableBankingConfig = {
+    appId: "app-1",
+    privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  };
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  it("dociąga uid-y z GET /sessions i szczegóły per konto (Revolut nie oddaje kont w POST /sessions)", async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/sessions/sess-1")) {
+        return json({ accounts: ["uid-pln", "uid-eur"], status: "AUTHORIZED" });
+      }
+      if (url.endsWith("/accounts/uid-pln/details")) {
+        return json({ account_id: { iban: "LT601010012345678901" }, name: "Personal", currency: "PLN" });
+      }
+      if (url.endsWith("/accounts/uid-eur/details")) {
+        return json({ error: "temporarily unavailable" }, 502);
+      }
+      throw new Error(`nieoczekiwany URL: ${url}`);
+    };
+    const accounts = await fetchSessionAccounts(config, "sess-1", fetchImpl);
+    expect(accounts).toHaveLength(2);
+    expect(accounts[0]).toEqual({
+      uid: "uid-pln",
+      iban: "LT601010012345678901",
+      name: "Personal",
+      currency: "PLN",
+    });
+    // Błąd szczegółów jednego konta nie ucina pozostałych — zostaje sam uid.
+    expect(accounts[1]).toEqual({ uid: "uid-eur", iban: null, name: null, currency: null });
+  });
+
+  it("pusta sesja → pusta lista", async () => {
+    const fetchImpl: typeof fetch = async () => json({ accounts: [] });
+    expect(await fetchSessionAccounts(config, "sess-2", fetchImpl)).toEqual([]);
   });
 });
 

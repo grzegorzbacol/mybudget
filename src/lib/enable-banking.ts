@@ -222,6 +222,52 @@ export async function createSession(
   return { sessionId: row.session_id, accounts, validUntil };
 }
 
+/** Uid-y kont sesji z GET /sessions/{id} (bez szczegółów typu IBAN). */
+export async function fetchSessionAccountUids(
+  config: EnableBankingConfig,
+  sessionId: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<string[]> {
+  const data = await ebFetch(config, `/sessions/${encodeURIComponent(sessionId)}`, {}, fetchImpl);
+  const rows = (data as { accounts?: unknown })?.accounts;
+  return Array.isArray(rows) ? rows.filter((row): row is string => typeof row === "string" && row.length > 0) : [];
+}
+
+/** Szczegóły konta (IBAN, nazwa, waluta) z GET /accounts/{uid}/details. */
+export async function fetchAccountDetails(
+  config: EnableBankingConfig,
+  accountUid: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<EbAccount> {
+  const data = await ebFetch(config, `/accounts/${encodeURIComponent(accountUid)}/details`, {}, fetchImpl);
+  const parsed = parseAccount(
+    data && typeof data === "object" ? { ...(data as Record<string, unknown>), uid: accountUid } : { uid: accountUid }
+  );
+  return parsed ?? { uid: accountUid, iban: null, name: null, currency: null };
+}
+
+/**
+ * Konta sesji dociągane po fakcie: część banków (np. Revolut) nie zwraca listy
+ * kont w POST /sessions — wtedy bierzemy uid-y z GET /sessions i uzupełniamy
+ * szczegóły per konto. Błąd szczegółów jednego konta nie ucina pozostałych.
+ */
+export async function fetchSessionAccounts(
+  config: EnableBankingConfig,
+  sessionId: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<EbAccount[]> {
+  const uids = await fetchSessionAccountUids(config, sessionId, fetchImpl);
+  const out: EbAccount[] = [];
+  for (const uid of uids) {
+    try {
+      out.push(await fetchAccountDetails(config, uid, fetchImpl));
+    } catch {
+      out.push({ uid, iban: null, name: null, currency: null });
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Transakcje.
 // ---------------------------------------------------------------------------

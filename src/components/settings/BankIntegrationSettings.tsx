@@ -194,11 +194,14 @@ export function BankIntegrationSettings() {
   const sync = useMutation({
     mutationFn: async () =>
       readJson(await fetch("/api/integrations/enablebanking/sync", { method: "POST" })),
-    onSuccess: (data: { imported: number; skipped: number; errors: string[] }) => {
+    onSuccess: (data: { imported: number; skipped: number; duplicates?: number; errors: string[] }) => {
       if (data.imported > 0) {
         toast.success(`Zaimportowano ${data.imported} transakcji z banku`);
       } else {
         toast.info("Brak nowych transakcji w banku");
+      }
+      if (data.duplicates) {
+        toast.info(`Pominięto ${data.duplicates} płatności, które są już w budżecie jako paragony (np. Lidl)`);
       }
       if (data.errors?.length) {
         const detail = data.errors[0] ? ` — ${data.errors[0].slice(0, 160)}` : "";
@@ -208,6 +211,27 @@ export function BankIntegrationSettings() {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["budget"] });
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  // Część banków (np. Revolut) nie oddaje kont przy łączeniu — dociągnięcie z sesji.
+  const refreshAccounts = useMutation({
+    mutationFn: async (connectionId: string) =>
+      readJson(
+        await fetch("/api/integrations/enablebanking", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ connection_id: connectionId, refresh_accounts: true }),
+        })
+      ) as Promise<{ accounts: number }>,
+    onSuccess: (data) => {
+      if (data.accounts > 0) {
+        toast.success(`Pobrano ${data.accounts} kont z banku — przypisz je do kont MyBudget`);
+      } else {
+        toast.info("Bank nadal nie zwraca kont — spróbuj odnowić zgodę");
+      }
+      queryClient.invalidateQueries({ queryKey: ["bank-integration"] });
     },
     onError: (err) => toast.error(err.message),
   });
@@ -283,7 +307,19 @@ export function BankIntegrationSettings() {
               <div className="space-y-2">
                 <Label>Przypisz konta bankowe do kont MyBudget</Label>
                 {connection.accounts.length === 0 ? (
-                  <p className="text-muted-foreground">Bank nie zwrócił żadnych kont.</p>
+                  <div className="space-y-2">
+                    <p className="text-muted-foreground">
+                      Bank nie zwrócił jeszcze listy kont — pobierz ją z istniejącej sesji.
+                    </p>
+                    <Button
+                      variant="outline"
+                      onClick={() => refreshAccounts.mutate(connection.id)}
+                      disabled={refreshAccounts.isPending}
+                    >
+                      <RefreshCw className={`mr-2 h-4 w-4 ${refreshAccounts.isPending ? "animate-spin" : ""}`} />
+                      {refreshAccounts.isPending ? "Pobieranie kont…" : "Pobierz konta ponownie"}
+                    </Button>
+                  </div>
                 ) : (
                   connection.accounts.map((bankAccount) => (
                     <div

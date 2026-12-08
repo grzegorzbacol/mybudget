@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthContext } from "@/lib/api-helpers";
-import { getEnableBankingConfig } from "@/lib/enable-banking";
+import { fetchSessionAccounts, getEnableBankingConfig } from "@/lib/enable-banking";
 import {
   daysUntilExpiry,
   deleteBankIntegration,
@@ -13,11 +13,18 @@ import {
   type BankSyncClient,
 } from "@/lib/enable-banking-sync";
 
-const saveSchema = z.object({
-  connection_id: z.string().min(1),
-  /** uid konta Enable Banking → uuid konta MyBudget. */
-  account_map: z.record(z.string().min(1), z.string().uuid("Wybierz konto")),
-});
+const saveSchema = z.union([
+  z.object({
+    connection_id: z.string().min(1),
+    /** uid konta Enable Banking → uuid konta MyBudget. */
+    account_map: z.record(z.string().min(1), z.string().uuid("Wybierz konto")),
+  }),
+  /** Dociągnięcie listy kont bez ponownej autoryzacji (bank nie oddał ich przy łączeniu). */
+  z.object({
+    connection_id: z.string().min(1),
+    refresh_accounts: z.literal(true),
+  }),
+]);
 
 export async function GET() {
   const ctx = await getAuthContext();
@@ -74,6 +81,37 @@ export async function POST(request: Request) {
   const connection = findConnection(credentials, parsed.data.connection_id);
   if (!connection?.session_id) {
     return NextResponse.json({ error: "Najpierw połącz bank" }, { status: 400 });
+  }
+
+  // Dociągnięcie kont z istniejącej sesji (GET /sessions + szczegóły kont).
+  if ("refresh_accounts" in parsed.data) {
+    const config = getEnableBankingConfig();
+    if (!config) {
+      return NextResponse.json({ error: "Brak konfiguracji Enable Banking na serwerze" }, { status: 501 });
+    }
+    let accounts;
+    try {
+      accounts = await fetchSessionAccounts(config, connection.session_id);
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Enable Banking: błąd pobierania kont" },
+        { status: 502 }
+      );
+    }
+    const returnedUids = new Set(accounts.map((account) => account.uid));
+    const keptMap = Object.fromEntries(
+      Object.entries(connection.account_map ?? {}).filter(([uid]) => returnedUids.has(uid))
+    );
+    const saved = await saveBankCredentials(supabase, ctx.family.id, {
+      ...credentials,
+      connections: credentials.connections.map((row) =>
+        row.id === connection.id ? { ...row, accounts, account_map: keptMap } : row
+      ),
+    });
+    if (saved.error) {
+      return NextResponse.json({ error: saved.error }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, accounts: accounts.length });
   }
 
   // Każde mapowane konto MyBudget musi należeć do rodziny.

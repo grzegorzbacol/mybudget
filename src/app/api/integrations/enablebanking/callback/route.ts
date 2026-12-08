@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
-import { createSession, getEnableBankingConfig } from "@/lib/enable-banking";
+import { createSession, fetchSessionAccounts, getEnableBankingConfig } from "@/lib/enable-banking";
 import {
   loadBankIntegration,
   newConnectionId,
@@ -59,6 +59,18 @@ export async function GET(request: Request) {
   try {
     const session = await createSession(config, code);
 
+    // Część banków (np. Revolut) nie oddaje kont w POST /sessions — dociągamy
+    // je z GET /sessions + szczegółów kont; porażka nie blokuje połączenia
+    // (w ustawieniach jest „Pobierz konta ponownie").
+    let sessionAccounts = session.accounts;
+    if (sessionAccounts.length === 0) {
+      try {
+        sessionAccounts = await fetchSessionAccounts(config, session.sessionId);
+      } catch {
+        sessionAccounts = [];
+      }
+    }
+
     // Cel: połączenie wskazane przy odnowieniu, w drugiej kolejności ten sam
     // bank (ponowne „dodanie" mBanku nie dubluje wpisu), inaczej nowe.
     const target =
@@ -72,7 +84,7 @@ export async function GET(request: Request) {
       );
 
     // Stare mapowanie zachowujemy dla kont, które wróciły z tym samym uid.
-    const returnedUids = new Set(session.accounts.map((account) => account.uid));
+    const returnedUids = new Set(sessionAccounts.map((account) => account.uid));
     const previousMap = target?.account_map ?? {};
     const accountMap = Object.fromEntries(
       Object.entries(previousMap).filter(([uid]) => returnedUids.has(uid))
@@ -84,7 +96,7 @@ export async function GET(request: Request) {
       aspsp_country: pending.aspsp_country,
       session_id: session.sessionId,
       valid_until: session.validUntil ?? undefined,
-      accounts: session.accounts,
+      accounts: sessionAccounts,
       account_map: accountMap,
     };
     const connections = target
@@ -103,7 +115,7 @@ export async function GET(request: Request) {
       entityType: "integration",
       entityId: "enablebanking",
       summary: `Połączono bank przez Enable Banking (${pending.aspsp_name})`,
-      details: { aspsp_name: pending.aspsp_name, accounts: session.accounts.length },
+      details: { aspsp_name: pending.aspsp_name, accounts: sessionAccounts.length },
     });
 
     return redirectToSettings(request, "connected");
