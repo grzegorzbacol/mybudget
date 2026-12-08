@@ -16,6 +16,7 @@ import Link from "next/link";
 import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton";
 import { EnvelopesSettings } from "@/components/settings/EnvelopesSettings";
 import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
+import { ResetDataSettings } from "@/components/settings/ResetDataSettings";
 
 export default function SettingsPage() {
   const { data: familyData } = useFamily();
@@ -225,6 +226,8 @@ export default function SettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {isOwner && <ResetDataSettings />}
 
       <Button variant="destructive" onClick={handleLogout} className="w-full">
         <LogOut className="mr-2 h-4 w-4" />
