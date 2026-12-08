@@ -51,6 +51,27 @@ describe("categorizeLidlItemNames", () => {
     expect(map?.get("Piwo")).toBe("cat-alco");
   });
 
+  it("splits names into chunks and keeps partial results when one chunk fails", async () => {
+    let call = 0;
+    const fake = {
+      chat: {
+        completions: {
+          create: async () => {
+            call += 1;
+            if (call === 2) throw new Error("boom");
+            return {
+              choices: [{ message: { content: JSON.stringify({ categories: ["Żywność"] }) } }],
+            };
+          },
+        },
+      },
+    };
+    const map = await categorizeLidlItemNames(["Mleko", "Piwo"], CATEGORIES, fake as never, 1);
+    expect(call).toBe(2);
+    expect(map?.get("Mleko")).toBe("cat-food");
+    expect(map?.has("Piwo")).toBe(false);
+  });
+
   it("returns null when the answer has the wrong length", async () => {
     const fake = {
       chat: {
