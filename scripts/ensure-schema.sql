@@ -78,6 +78,11 @@ ALTER TABLE transactions
 ALTER TABLE transactions
   ADD COLUMN IF NOT EXISTS paid_by uuid;
 
+-- Paragon bez pokrycia w banku (021) — prawdopodobnie gotówka, czerwone
+-- podświetlenie w rejestrze.
+ALTER TABLE transactions
+  ADD COLUMN IF NOT EXISTS payment_unconfirmed boolean NOT NULL DEFAULT false;
+
 CREATE INDEX IF NOT EXISTS idx_transactions_transfer ON transactions(transfer_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_cleared ON transactions(account_id, cleared);
 CREATE INDEX IF NOT EXISTS idx_transactions_family_date ON transactions(family_id, date);
