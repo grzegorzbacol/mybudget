@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import Link from "next/link";
 import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton";
+import { ImportDuplicatesButton } from "@/components/transactions/ImportDuplicatesButton";
 import { EnvelopesSettings } from "@/components/settings/EnvelopesSettings";
 import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
 import { ResetDataSettings } from "@/components/settings/ResetDataSettings";
@@ -187,7 +188,12 @@ export default function SettingsPage() {
               <Link href="/import">Import CSV/OFX (mBank)</Link>
             </Button>
             <RepairPayeesButton />
+            <ImportDuplicatesButton />
           </div>
+          <p>
+            „Sprawdź duplikaty” znajduje transakcje zaimportowane podwójnie (np. e-paragon Lidl Plus
+            i ten sam zakup z CSV banku — ta sama kwota i data) i pozwala usunąć kopie.
+          </p>
           <Button variant="ghost" asChild>
             <Link href="/reports">Raporty</Link>
           </Button>
