@@ -392,11 +392,20 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
+      <DialogContent
+        className={cn(
+          // Telefon: arkusz od dołu na całą szerokość. Nagłówek i przycisk zapisu
+          // stoją w miejscu, przewija się tylko środek formularza.
+          "inset-x-0 bottom-0 top-auto flex max-h-[92dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-2xl p-0",
+          "data-[state=closed]:slide-out-to-left-0 data-[state=open]:slide-in-from-left-0 data-[state=closed]:slide-out-to-bottom-8 data-[state=open]:slide-in-from-bottom-8 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100",
+          "sm:inset-x-auto sm:bottom-auto sm:left-[50%] sm:top-[50%] sm:max-h-[min(90dvh,48rem)] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl"
+        )}
+      >
+        <DialogHeader className="shrink-0 border-b px-4 py-4 pr-12 text-left sm:px-6">
           <DialogTitle>{editTransaction ? "Edytuj transakcję" : "Dodaj transakcję"}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
             {(
               [
@@ -437,7 +446,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <Label>Kwota (PLN)</Label>
               <Input
                 type="number"
@@ -449,7 +458,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
                 required
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <Label>Data</Label>
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
@@ -808,6 +817,8 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
             </div>
           )}
 
+          </div>
+          <div className="shrink-0 border-t bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
           <Button
             type="submit"
             className={`w-full ${type === "income" ? "bg-success hover:bg-success/90" : ""}`}
@@ -821,6 +832,7 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
                   ? "Zapisz transfer"
                   : "Zapisz wydatek"}
           </Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

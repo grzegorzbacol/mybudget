@@ -69,6 +69,18 @@
     font-variant-numeric: tabular-nums;
     text-rendering: optimizeLegibility;
   }
+  /* iOS Safari daje polom daty własną szerokość minimalną, wysokość i
+     wyśrodkowany tekst — przez to wystają poza siatkę formularza. */
+  input[type="date"],
+  input[type="time"],
+  input[type="month"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+  }
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
   ::selection {
     @apply bg-primary/20;
   }
