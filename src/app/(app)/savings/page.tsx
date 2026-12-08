@@ -36,7 +36,8 @@ import {
 import { useFamily } from "@/hooks/use-family";
 import { useAllocateBudget, useBudget, useMoveMoney } from "@/hooks/use-budget";
 import { createClient } from "@/lib/supabase/client";
-import { formatCurrency, formatGoalsBehind, getCurrentYearMonth, getMonthLabel } from "@/lib/format";
+import { formatCurrency, formatGoalsBehind, getCurrentYearMonth, getMonthLabel, todayIso } from "@/lib/format";
+import { BALANCE_ADJUSTMENT_PAYEE, OPENING_MEMO, OPENING_PAYEE } from "@/lib/opening-balance";
 import {
   contributionHistory,
   contributionThisMonth,
@@ -111,6 +112,10 @@ export default function SavingsPage() {
   const [goalType, setGoalType] = useState<GoalType>("target_balance");
   const [priority, setPriority] = useState("1");
   const [whatIfExtra, setWhatIfExtra] = useState("200");
+  const [cashOpen, setCashOpen] = useState(false);
+  const [cashTarget, setCashTarget] = useState("new");
+  const [cashName, setCashName] = useState("Gotówka");
+  const [cashAmount, setCashAmount] = useState("");
 
   const { data: goals, isLoading: goalsLoading, isError: goalsError } = useQuery({
     queryKey: ["goals", familyData?.family.id],
@@ -233,6 +238,59 @@ export default function SavingsPage() {
       queryClient.invalidateQueries({ queryKey: ["goals"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Nie udało się usunąć celu"),
+  });
+
+  const openCashDialog = () => {
+    setCashTarget(savingsAccounts?.[0]?.id ?? "new");
+    setCashAmount("");
+    setCashOpen(true);
+  };
+
+  const addCashSavings = useMutation({
+    mutationFn: async () => {
+      const amount = parseFloat(cashAmount.replace(",", ".")) || 0;
+      if (amount <= 0) throw new Error("Podaj kwotę większą od zera");
+      let accountId = cashTarget;
+      let isNew = false;
+      if (cashTarget === "new") {
+        if (!cashName.trim()) throw new Error("Podaj nazwę konta");
+        const res = await fetch("/api/accounts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: cashName.trim(), type: "savings" }),
+        });
+        const created = await res.json();
+        if (!res.ok) {
+          throw new Error(typeof created.error === "string" ? created.error : "Nie udało się utworzyć konta");
+        }
+        accountId = created.id;
+        isNew = true;
+      }
+      const { error } = await supabase.from("transactions").insert({
+        family_id: familyData!.family.id,
+        account_id: accountId,
+        amount,
+        payee: isNew ? OPENING_PAYEE : BALANCE_ADJUSTMENT_PAYEE,
+        memo: isNew ? OPENING_MEMO : "Dopisane oszczędności gotówkowe",
+        date: todayIso(),
+        source: "manual",
+        cleared: true,
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      toast.success("Oszczędności dopisane");
+      queryClient.invalidateQueries({ queryKey: ["savings-accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["savings-account-ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["budget"] });
+      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["cashflow"] });
+      queryClient.invalidateQueries({ queryKey: ["wealth"] });
+      setCashOpen(false);
+      setCashAmount("");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Nie udało się dopisać oszczędności"),
   });
 
   const totalSaved = useMemo(
@@ -692,24 +750,92 @@ export default function SavingsPage() {
         </Card>
       )}
 
-      {(savingsAccounts?.length ?? 0) > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Konta oszczędnościowe</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            {savingsAccounts?.map((account) => (
-              <div key={account.id} className="flex justify-between rounded border px-3 py-2">
-                <span>{account.name}</span>
-                <span className="font-medium">{formatCurrency(Number(account.balance))}</span>
-              </div>
-            ))}
-            <p className="text-xs text-muted-foreground">
-              Saldo konta to miejsce pieniędzy. Cel kopertowy mówi, na co są odłożone.
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+          <CardTitle className="text-base">Konta oszczędnościowe</CardTitle>
+          <Button size="sm" variant="outline" onClick={openCashDialog}>
+            <Plus className="mr-1 h-4 w-4" />
+            Dopisz gotówkę
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {savingsAccounts?.map((account) => (
+            <div key={account.id} className="flex justify-between rounded border px-3 py-2">
+              <span>{account.name}</span>
+              <span className="font-medium">{formatCurrency(Number(account.balance))}</span>
+            </div>
+          ))}
+          {(savingsAccounts?.length ?? 0) === 0 && (
+            <p className="text-muted-foreground">
+              Brak kont oszczędnościowych. Dopisz oszczędności gotówkowe, a utworzymy konto „Gotówka”.
             </p>
-          </CardContent>
-        </Card>
-      )}
+          )}
+          <p className="text-xs text-muted-foreground">
+            Saldo konta to miejsce pieniędzy. Cel kopertowy mówi, na co są odłożone.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Dialog open={cashOpen} onOpenChange={setCashOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Dopisz oszczędności gotówkowe</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Zapisujemy gotówkę jako korektę salda — nie liczy się do wpływów ani wydatków.
+            </p>
+            <div>
+              <Label>Dopisz do</Label>
+              <Select value={cashTarget} onValueChange={setCashTarget}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {savingsAccounts?.map((account) => (
+                    <SelectItem key={account.id} value={account.id}>
+                      {account.name} ({formatCurrency(Number(account.balance))})
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="new">+ Nowe konto oszczędnościowe</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {cashTarget === "new" && (
+              <div>
+                <Label>Nazwa konta</Label>
+                <Input
+                  value={cashName}
+                  onChange={(e) => setCashName(e.target.value)}
+                  placeholder="np. Gotówka"
+                />
+              </div>
+            )}
+            <div>
+              <Label>Kwota</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={cashAmount}
+                onChange={(e) => setCashAmount(e.target.value)}
+                placeholder="np. 500"
+              />
+            </div>
+            <Button
+              className="w-full"
+              disabled={
+                addCashSavings.isPending ||
+                !(parseFloat(cashAmount.replace(",", ".")) > 0) ||
+                (cashTarget === "new" && !cashName.trim())
+              }
+              onClick={() => addCashSavings.mutate()}
+            >
+              Dopisz
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
