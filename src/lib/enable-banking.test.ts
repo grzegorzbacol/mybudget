@@ -11,7 +11,11 @@ import {
 import {
   computeDateFrom,
   daysUntilExpiry,
+  dedupeExternalId,
+  hasConnectedBank,
+  isMappableAccount,
   isSessionExpired,
+  LEGACY_CONNECTION_ID,
   parseBankCredentials,
 } from "./enable-banking-sync";
 
@@ -136,11 +140,21 @@ describe("parseEbTransaction", () => {
     ).toBeNull();
   });
 
-  it("fallback payee: remittance, potem mBank", () => {
+  it("fallback payee: remittance, potem nazwa banku", () => {
     const tx = parseEbTransaction({ ...base, creditor: undefined });
     expect(tx?.payee).toBe("ZAKUP PRZY UŻYCIU KARTY · Nr 1234");
     const bare = parseEbTransaction({ ...base, creditor: undefined, remittance_information: undefined });
-    expect(bare?.payee).toBe("mBank");
+    expect(bare?.payee).toBe("Bank");
+    const mbank = parseEbTransaction(
+      { ...base, creditor: undefined, remittance_information: undefined },
+      "mBank"
+    );
+    expect(mbank?.payee).toBe("mBank");
+    const revolut = parseEbTransaction(
+      { ...base, creditor: undefined, remittance_information: undefined },
+      "Revolut"
+    );
+    expect(revolut?.payee).toBe("Revolut");
   });
 });
 
@@ -175,11 +189,12 @@ describe("sesja i zakres dat", () => {
 });
 
 describe("parseBankCredentials", () => {
-  it("filtruje uszkodzone wpisy i zachowuje mapowanie kont", () => {
+  it("migruje stary płaski kształt (mBank) na połączenie legacy", () => {
     const parsed = parseBankCredentials({
       session_id: "s-1",
       valid_until: "2027-06-01T00:00:00Z",
       aspsp_name: "mBank",
+      aspsp_country: "PL",
       accounts: [
         { uid: "u1", iban: "PL61109010140000071219812874", name: "eKonto", currency: "PLN" },
         { iban: "bez-uid" },
@@ -187,15 +202,80 @@ describe("parseBankCredentials", () => {
       account_map: { u1: "acc-1", u2: 42 },
       pending_state: 7,
     });
-    expect(parsed.session_id).toBe("s-1");
-    expect(parsed.accounts).toHaveLength(1);
-    expect(parsed.accounts?.[0].uid).toBe("u1");
-    expect(parsed.account_map).toEqual({ u1: "acc-1" });
-    expect(parsed.pending_state).toBeUndefined();
+    expect(parsed.connections).toHaveLength(1);
+    const legacy = parsed.connections[0];
+    expect(legacy.id).toBe(LEGACY_CONNECTION_ID);
+    expect(legacy.session_id).toBe("s-1");
+    expect(legacy.aspsp_name).toBe("mBank");
+    expect(legacy.accounts).toHaveLength(1);
+    expect(legacy.accounts?.[0].uid).toBe("u1");
+    expect(legacy.account_map).toEqual({ u1: "acc-1" });
+    expect(parsed.pending).toBeUndefined();
+  });
+
+  it("migruje oczekującą autoryzację ze starego kształtu", () => {
+    const parsed = parseBankCredentials({
+      aspsp_name: "mBank",
+      aspsp_country: "PL",
+      pending_state: "state-1",
+      pending_started_at: "2026-12-01T00:00:00Z",
+    });
+    expect(parsed.pending?.state).toBe("state-1");
+    expect(parsed.pending?.aspsp_name).toBe("mBank");
+    expect(parsed.pending?.connection_id).toBe(LEGACY_CONNECTION_ID);
+  });
+
+  it("czyta nowy kształt z wieloma połączeniami", () => {
+    const parsed = parseBankCredentials({
+      connections: [
+        {
+          id: "legacy",
+          aspsp_name: "mBank",
+          aspsp_country: "PL",
+          session_id: "s-1",
+          accounts: [{ uid: "u1", iban: "PL61…", name: "eKonto", currency: "PLN" }],
+          account_map: { u1: "acc-1" },
+        },
+        {
+          id: "c-2",
+          aspsp_name: "Revolut",
+          aspsp_country: "PL",
+          session_id: "s-2",
+          accounts: [
+            { uid: "r1", iban: "LT12…", name: "Personal", currency: "PLN" },
+            { uid: "r2", iban: "LT34…", name: "Personal", currency: "EUR" },
+          ],
+          account_map: { r1: "acc-2", r2: 42 },
+        },
+        { brak_id: true },
+      ],
+      pending: { state: "st", aspsp_name: "Revolut", aspsp_country: "PL", connection_id: "c-2" },
+    });
+    expect(parsed.connections).toHaveLength(2);
+    expect(parsed.connections[1].aspsp_name).toBe("Revolut");
+    expect(parsed.connections[1].account_map).toEqual({ r1: "acc-2" });
+    expect(parsed.pending?.connection_id).toBe("c-2");
+    expect(hasConnectedBank(parsed)).toBe(true);
   });
 
   it("nie wywraca się na null/śmieciach", () => {
-    expect(parseBankCredentials(null)).toEqual({});
-    expect(parseBankCredentials("x")).toEqual({});
+    expect(parseBankCredentials(null)).toEqual({ connections: [] });
+    expect(parseBankCredentials("x")).toEqual({ connections: [] });
+    expect(hasConnectedBank(parseBankCredentials(null))).toBe(false);
+  });
+});
+
+describe("wielobankowość", () => {
+  it("dedupeExternalId: legacy bez prefiksu, nowe połączenia z prefiksem", () => {
+    expect(dedupeExternalId(LEGACY_CONNECTION_ID, "REF-1")).toBe("REF-1");
+    expect(dedupeExternalId("c-2", "REF-1")).toBe("c-2:REF-1");
+  });
+
+  it("isMappableAccount: tylko PLN (brak waluty traktujemy jak PLN)", () => {
+    expect(isMappableAccount({ currency: "PLN" })).toBe(true);
+    expect(isMappableAccount({ currency: "pln" })).toBe(true);
+    expect(isMappableAccount({ currency: null })).toBe(true);
+    expect(isMappableAccount({ currency: "EUR" })).toBe(false);
+    expect(isMappableAccount({ currency: "USD" })).toBe(false);
   });
 });

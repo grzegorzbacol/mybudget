@@ -4,7 +4,7 @@ import { money } from "./money";
 export const ENABLE_BANKING_PROVIDER = "enable_banking";
 export const ENABLE_BANKING_API = "https://api.enablebanking.com";
 
-/** mBank pozwala wnioskować o zgodę do 180 dni; nie prosimy o więcej. */
+/** PSD2 pozwala wnioskować o zgodę do 180 dni; nie prosimy o więcej (bank może pozwalać na mniej). */
 export const MAX_CONSENT_SECONDS = 180 * 24 * 3600;
 
 // ---------------------------------------------------------------------------
@@ -284,7 +284,7 @@ export function fallbackExternalId(parts: {
 }
 
 /** Mapuje transakcję Enable Banking (model STET) na wiersz MyBudget. */
-export function parseEbTransaction(raw: unknown): EbTransaction | null {
+export function parseEbTransaction(raw: unknown, fallbackPayee = "Bank"): EbTransaction | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as RawTransaction;
 
@@ -306,7 +306,7 @@ export function parseEbTransaction(raw: unknown): EbTransaction | null {
 
   const memo = remittanceText(row.remittance_information) ?? (typeof row.note === "string" ? row.note.trim() || null : null);
   const counterparty = signed < 0 ? partyName(row.creditor) : partyName(row.debtor);
-  const payee = counterparty ?? memo?.slice(0, 80) ?? "mBank";
+  const payee = counterparty ?? memo?.slice(0, 80) ?? fallbackPayee;
 
   const status = typeof row.status === "string" ? row.status : "BOOK";
   const normalizedDate = date.slice(0, 10);
@@ -333,7 +333,8 @@ export async function fetchAccountTransactions(
   config: EnableBankingConfig,
   accountUid: string,
   dateFrom: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  fallbackPayee = "Bank"
 ): Promise<EbTransaction[]> {
   const out: EbTransaction[] = [];
   let continuationKey: string | null = null;
@@ -349,7 +350,7 @@ export async function fetchAccountTransactions(
     const row = data as { transactions?: unknown; continuation_key?: unknown };
     const rawRows = Array.isArray(row?.transactions) ? row.transactions : [];
     for (const rawTx of rawRows) {
-      const parsed = parseEbTransaction(rawTx);
+      const parsed = parseEbTransaction(rawTx, fallbackPayee);
       if (parsed && parsed.booked) out.push(parsed);
     }
     continuationKey =

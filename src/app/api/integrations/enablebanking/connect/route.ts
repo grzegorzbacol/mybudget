@@ -8,11 +8,18 @@ import {
   newAuthState,
   startAuthorization,
 } from "@/lib/enable-banking";
-import { loadBankIntegration, saveBankCredentials, type BankSyncClient } from "@/lib/enable-banking-sync";
+import {
+  findConnection,
+  loadBankIntegration,
+  saveBankCredentials,
+  type BankSyncClient,
+} from "@/lib/enable-banking-sync";
 
 const bodySchema = z.object({
   aspsp_name: z.string().min(1).max(120).optional(),
   aspsp_country: z.string().length(2).optional(),
+  /** Odnowienie zgody istniejącego połączenia. */
+  connection_id: z.string().min(1).optional(),
 });
 
 // Next.js pozwala eksportować z route.ts tylko handlery — stałe zostają lokalne.
@@ -24,7 +31,7 @@ function callbackUrl(request: Request): string {
   return `${base.replace(/\/+$/, "")}/api/integrations/enablebanking/callback`;
 }
 
-/** GET: lista banków (PL) do wyboru w ustawieniach. */
+/** GET: lista banków w danym kraju (?country=PL) do wyboru w ustawieniach. */
 export async function GET(request: Request) {
   const ctx = await getAuthContext();
   if ("error" in ctx) {
@@ -70,15 +77,21 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Nieprawidłowe dane" }, { status: 400 });
   }
-  const aspspName = parsed.data.aspsp_name ?? DEFAULT_ASPSP.name;
-  const aspspCountry = (parsed.data.aspsp_country ?? DEFAULT_ASPSP.country).toUpperCase();
 
   const supabase = ctx.supabase as unknown as BankSyncClient;
   const loaded = await loadBankIntegration(supabase, ctx.family.id);
   if ("error" in loaded && loaded.error) {
     return NextResponse.json({ error: loaded.error }, { status: 500 });
   }
-  const current = ("integration" in loaded ? loaded.integration : null)?.credentials ?? {};
+  const current = ("integration" in loaded ? loaded.integration : null)?.credentials ?? { connections: [] };
+
+  // Odnowienie: bank bierzemy z istniejącego połączenia, nie z body.
+  const renewal = parsed.data.connection_id ? findConnection(current, parsed.data.connection_id) : null;
+  if (parsed.data.connection_id && !renewal) {
+    return NextResponse.json({ error: "Nie znaleziono połączenia z bankiem" }, { status: 400 });
+  }
+  const aspspName = renewal?.aspsp_name ?? parsed.data.aspsp_name ?? DEFAULT_ASPSP.name;
+  const aspspCountry = (renewal?.aspsp_country ?? parsed.data.aspsp_country ?? DEFAULT_ASPSP.country).toUpperCase();
 
   try {
     // maximum_consent_validity banku ogranicza, o jak długą zgodę wolno prosić.
@@ -101,13 +114,15 @@ export async function POST(request: Request) {
       validUntil,
     });
 
-    // Zachowaj dotychczasowe mapowanie kont — po odnowieniu zgody uid-y zwykle wracają te same.
     const saved = await saveBankCredentials(supabase, ctx.family.id, {
       ...current,
-      aspsp_name: aspsp.name,
-      aspsp_country: aspsp.country,
-      pending_state: state,
-      pending_started_at: new Date().toISOString(),
+      pending: {
+        state,
+        aspsp_name: aspsp.name,
+        aspsp_country: aspsp.country,
+        connection_id: renewal?.id,
+        started_at: new Date().toISOString(),
+      },
     });
     if (saved.error) {
       return NextResponse.json({ error: saved.error }, { status: 500 });

@@ -4,6 +4,7 @@ import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  hasConnectedBank,
   isBankSyncFresh,
   loadBankIntegration,
   syncAllBankIntegrations,
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
   if (staleHours !== null) {
     const loaded = await loadBankIntegration(supabase, ctx.family.id);
     const integration = "integration" in loaded ? loaded.integration : null;
-    if (!integration?.credentials.session_id) {
+    if (!integration || !hasConnectedBank(integration.credentials)) {
       return NextResponse.json({ skipped: true, reason: "not_configured", imported: 0 });
     }
     if (isBankSyncFresh(integration.lastSyncAt, staleHours)) {

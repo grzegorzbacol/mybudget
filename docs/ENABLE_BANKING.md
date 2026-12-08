@@ -1,4 +1,8 @@
-# Automatyczny import transakcji z mBanku (Enable Banking)
+# Automatyczny import transakcji z banków (Enable Banking)
+
+Obsługiwany jest każdy bank z katalogu Enable Banking — w praktyce u nas: **mBank** (PL)
+i **Revolut** (na liście dla Polski; autoryzacja w aplikacji mobilnej Revolut). Banków można
+podłączyć kilka naraz; każdy ma własną zgodę PSD2 i własne przypisanie kont.
 
 MyBudget pobiera transakcje przez [Enable Banking](https://enablebanking.com) — fińskiego,
 licencjonowanego dostawcę AIS (rejestr FIN-FSA). Regulamin (Terms of Service, stan: 2026-01-09)
@@ -43,9 +47,12 @@ automatycznie przy deployu, jeśli oba sekrety są ustawione. Log kontenera: lin
 
 ## 3. Połączenie banku w aplikacji
 
-1. **Ustawienia → Bank — automatyczny import transakcji** → „Połącz z mBankiem".
+1. **Ustawienia → Bank — automatyczny import transakcji** → wybierz kraj i bank z listy
+   (np. Polska → mBank albo Revolut) → „Połącz". Kolejne banki dodajesz tym samym wyborem.
 2. Po autoryzacji w banku wracasz do Ustawień — **przypisz konta bankowe do kont MyBudget**
-   i zapisz. Konta bez przypisania nie są importowane.
+   i zapisz. Konta bez przypisania nie są importowane. Budżet prowadzony jest w PLN, więc
+   w wielowalutowym Revolucie przypisać można tylko subkonta PLN — pozostałe są oznaczone
+   jako nieobsługiwane, a transakcje w obcych walutach są pomijane także przy imporcie.
 3. „Pobierz transakcje teraz" robi pierwszy import (maks. ~90 dni wstecz, nie wcześniej niż
    data startu budżetu). Potem cron dociąga nowe raz na dobę.
 
@@ -57,7 +64,8 @@ automatycznie przy deployu, jeśli oba sekrety są ustawione. Log kontenera: lin
   i CSV wyłapuje „Sprawdź duplikaty" w Ustawieniach.
 - Wydatki dostają kopertę z historii payee (ta sama heurystyka co przy imporcie CSV);
   nieznane payee zostają do ręcznej kategoryzacji w Przeglądzie.
-- **Zgoda PSD2 wygasa po ~180 dniach** (limit mBanku). Ustawienia pokazują datę ważności
+- **Zgoda PSD2 wygasa po ~180 dniach** (albo wcześniej, jeśli bank deklaruje krótszy limit —
+  bierzemy minimum). Ustawienia pokazują datę ważności
   i ostrzeżenie od 14 dni przed końcem; „Odnów zgodę" przechodzi flow od nowa, zachowując
   przypisanie kont. Synchronizacja po wygaśnięciu zwraca błąd `SESSION_EXPIRED`.
 - Rozłączenie banku usuwa sesję z bazy; zaimportowane transakcje zostają.

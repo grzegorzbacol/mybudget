@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ENABLE_BANKING_PROVIDER,
   fetchAccountTransactions,
@@ -13,57 +14,160 @@ import { loadFamilyStartDate, pickLidlSyncUser } from "./lidl-sync";
 /** Klient Supabase o tym samym luźnym kontrakcie co w lidl-sync. */
 export type BankSyncClient = LidlSyncClient;
 
+/** Waluta budżetu — konta bankowe w innych walutach nie są importowane. */
+export const BUDGET_CURRENCY = "PLN";
+
 // ---------------------------------------------------------------------------
 // Kształt credentials w family_integrations (provider: enable_banking).
+// Od wersji wielobankowej: lista połączeń (mBank + Revolut itd.) w jednym
+// wierszu. Stary płaski kształt (jedna sesja mBanku) jest migrowany w locie
+// jako połączenie o id LEGACY_CONNECTION_ID.
 // ---------------------------------------------------------------------------
 
-export type BankCredentials = {
+/** Id połączenia sprzed wersji wielobankowej — jego dedupe w imported_receipts nie ma prefiksu. */
+export const LEGACY_CONNECTION_ID = "legacy";
+
+export type BankConnection = {
+  id: string;
+  aspsp_name: string | null;
+  aspsp_country: string | null;
   /** Sesja Enable Banking po autoryzacji w banku. */
   session_id?: string;
   valid_until?: string;
-  aspsp_name?: string;
-  aspsp_country?: string;
   /** Konta zwrócone przez bank (do pokazania w ustawieniach). */
   accounts?: EbAccount[];
   /** Mapowanie: uid konta w Enable Banking → id konta MyBudget. */
   account_map?: Record<string, string>;
-  /** Oczekująca autoryzacja (anty-CSRF state). */
-  pending_state?: string;
-  pending_started_at?: string;
 };
 
-export function parseBankCredentials(raw: unknown): BankCredentials {
-  if (!raw || typeof raw !== "object") return {};
+/** Oczekująca autoryzacja (anty-CSRF state) — jedna naraz dla rodziny. */
+export type PendingAuthorization = {
+  state: string;
+  aspsp_name: string;
+  aspsp_country: string;
+  /** Odnowienie zgody istniejącego połączenia; brak = nowe połączenie. */
+  connection_id?: string;
+  started_at?: string;
+};
+
+export type BankCredentials = {
+  connections: BankConnection[];
+  pending?: PendingAuthorization;
+};
+
+export function newConnectionId(): string {
+  return randomUUID();
+}
+
+/** Konto nadaje się do importu tylko w walucie budżetu (PLN); brak waluty traktujemy jak PLN. */
+export function isMappableAccount(account: Pick<EbAccount, "currency">): boolean {
+  return !account.currency || account.currency.toUpperCase() === BUDGET_CURRENCY;
+}
+
+/** Klucz dedupe w imported_receipts: prefiks łączy transakcję z połączeniem (stare mBankowe wpisy są bez prefiksu). */
+export function dedupeExternalId(connectionId: string, externalId: string): string {
+  return connectionId === LEGACY_CONNECTION_ID ? externalId : `${connectionId}:${externalId}`;
+}
+
+function parseAccounts(raw: unknown): EbAccount[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .map((item) => item as { uid?: unknown; iban?: unknown; name?: unknown; currency?: unknown })
+    .filter((item): item is { uid: string } & Record<string, unknown> => typeof item.uid === "string")
+    .map((item) => ({
+      uid: item.uid as string,
+      iban: typeof item.iban === "string" ? item.iban : null,
+      name: typeof item.name === "string" ? item.name : null,
+      currency: typeof item.currency === "string" ? item.currency : null,
+    }));
+}
+
+function parseAccountMap(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0
+    )
+  );
+}
+
+function parseConnection(raw: unknown): BankConnection | null {
+  if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
-  const accounts = Array.isArray(row.accounts)
-    ? row.accounts
-        .map((item) => item as { uid?: unknown; iban?: unknown; name?: unknown; currency?: unknown })
-        .filter((item): item is { uid: string } & Record<string, unknown> => typeof item.uid === "string")
-        .map((item) => ({
-          uid: item.uid as string,
-          iban: typeof item.iban === "string" ? item.iban : null,
-          name: typeof item.name === "string" ? item.name : null,
-          currency: typeof item.currency === "string" ? item.currency : null,
-        }))
-    : undefined;
-  const accountMap =
-    row.account_map && typeof row.account_map === "object"
-      ? Object.fromEntries(
-          Object.entries(row.account_map as Record<string, unknown>).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0
-          )
-        )
-      : undefined;
+  if (typeof row.id !== "string" || !row.id) return null;
   return {
+    id: row.id,
+    aspsp_name: typeof row.aspsp_name === "string" ? row.aspsp_name : null,
+    aspsp_country: typeof row.aspsp_country === "string" ? row.aspsp_country : null,
     session_id: typeof row.session_id === "string" ? row.session_id : undefined,
     valid_until: typeof row.valid_until === "string" ? row.valid_until : undefined,
-    aspsp_name: typeof row.aspsp_name === "string" ? row.aspsp_name : undefined,
-    aspsp_country: typeof row.aspsp_country === "string" ? row.aspsp_country : undefined,
-    accounts,
-    account_map: accountMap,
-    pending_state: typeof row.pending_state === "string" ? row.pending_state : undefined,
-    pending_started_at: typeof row.pending_started_at === "string" ? row.pending_started_at : undefined,
+    accounts: parseAccounts(row.accounts),
+    account_map: parseAccountMap(row.account_map),
   };
+}
+
+function parsePending(raw: unknown): PendingAuthorization | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const row = raw as Record<string, unknown>;
+  if (typeof row.state !== "string" || !row.state) return undefined;
+  return {
+    state: row.state,
+    aspsp_name: typeof row.aspsp_name === "string" ? row.aspsp_name : "mBank",
+    aspsp_country: typeof row.aspsp_country === "string" ? row.aspsp_country : "PL",
+    connection_id: typeof row.connection_id === "string" ? row.connection_id : undefined,
+    started_at: typeof row.started_at === "string" ? row.started_at : undefined,
+  };
+}
+
+export function parseBankCredentials(raw: unknown): BankCredentials {
+  if (!raw || typeof raw !== "object") return { connections: [] };
+  const row = raw as Record<string, unknown>;
+
+  // Nowy kształt: { connections: [...], pending? }.
+  if (Array.isArray(row.connections)) {
+    return {
+      connections: row.connections
+        .map(parseConnection)
+        .filter((connection): connection is BankConnection => connection !== null),
+      pending: parsePending(row.pending),
+    };
+  }
+
+  // Stary płaski kształt (jedno połączenie mBanku) → migracja w locie.
+  const legacy: BankConnection = {
+    id: LEGACY_CONNECTION_ID,
+    aspsp_name: typeof row.aspsp_name === "string" ? row.aspsp_name : null,
+    aspsp_country: typeof row.aspsp_country === "string" ? row.aspsp_country : null,
+    session_id: typeof row.session_id === "string" ? row.session_id : undefined,
+    valid_until: typeof row.valid_until === "string" ? row.valid_until : undefined,
+    accounts: parseAccounts(row.accounts),
+    account_map: parseAccountMap(row.account_map),
+  };
+  const hasLegacy = Boolean(legacy.session_id || legacy.aspsp_name || legacy.accounts?.length);
+  const pending =
+    typeof row.pending_state === "string" && row.pending_state
+      ? {
+          state: row.pending_state,
+          aspsp_name: legacy.aspsp_name ?? "mBank",
+          aspsp_country: legacy.aspsp_country ?? "PL",
+          connection_id: hasLegacy ? LEGACY_CONNECTION_ID : undefined,
+          started_at: typeof row.pending_started_at === "string" ? row.pending_started_at : undefined,
+        }
+      : undefined;
+  return { connections: hasLegacy ? [legacy] : [], pending };
+}
+
+export function findConnection(credentials: BankCredentials, connectionId: string): BankConnection | null {
+  return credentials.connections.find((connection) => connection.id === connectionId) ?? null;
+}
+
+export function hasConnectedBank(credentials: BankCredentials): boolean {
+  return credentials.connections.some((connection) => Boolean(connection.session_id));
+}
+
+/** Nazwa banku do komunikatów i jako payee ostatniej szansy. */
+export function connectionLabel(connection: Pick<BankConnection, "aspsp_name">): string {
+  return connection.aspsp_name ?? "Bank";
 }
 
 export async function loadBankIntegration(supabase: BankSyncClient, familyId: string) {
@@ -200,20 +304,22 @@ export async function syncBankTransactions(options: {
   const loaded = await loadBankIntegration(supabase, familyId);
   if ("error" in loaded && loaded.error) return { error: loaded.error, status: 500 };
   const integration = "integration" in loaded ? loaded.integration : null;
-  const credentials = integration?.credentials;
-  if (!credentials?.session_id) {
+  const credentials = integration?.credentials ?? { connections: [] };
+
+  const connected = credentials.connections.filter((connection) => Boolean(connection.session_id));
+  if (connected.length === 0) {
     return { error: "Bank nie jest połączony — autoryzuj dostęp w Ustawieniach", status: 400, code: "NOT_CONNECTED" };
   }
-  if (isSessionExpired(credentials.valid_until, options.now)) {
+  const active = connected.filter((connection) => !isSessionExpired(connection.valid_until, options.now));
+  if (active.length === 0) {
     return {
       error: "Zgoda PSD2 wygasła — połącz bank ponownie w Ustawieniach",
       status: 400,
       code: "SESSION_EXPIRED",
     };
   }
-  const accountMap = credentials.account_map ?? {};
-  const mappedUids = Object.keys(accountMap);
-  if (mappedUids.length === 0) {
+  const syncable = active.filter((connection) => Object.keys(connection.account_map ?? {}).length > 0);
+  if (syncable.length === 0) {
     return { error: "Przypisz konta bankowe do kont MyBudget w Ustawieniach", status: 400, code: "NO_ACCOUNT_MAP" };
   }
 
@@ -227,85 +333,100 @@ export async function syncBankTransactions(options: {
   const result: BankSyncResult = { imported: 0, skipped: 0, errors: [], accountsSynced: 0 };
   const payeeRules = await loadPayeeRules(supabase, familyId);
 
-  for (const uid of mappedUids) {
-    const accountId = accountMap[uid];
-    let transactions;
-    try {
-      transactions = await fetchAccountTransactions(config, uid, dateFrom, fetchImpl);
-    } catch (error) {
-      result.errors.push(
-        `Konto ${uid.slice(0, 8)}…: ${error instanceof Error ? error.message : "błąd pobierania"}`
-      );
-      continue;
+  // Wygasłe połączenia nie blokują pozostałych, ale użytkownik ma o nich wiedzieć.
+  for (const connection of connected) {
+    if (isSessionExpired(connection.valid_until, options.now)) {
+      result.errors.push(`${connectionLabel(connection)}: zgoda PSD2 wygasła — odnów połączenie w Ustawieniach`);
     }
-    result.accountsSynced += 1;
-    if (transactions.length === 0) continue;
+  }
 
-    // Transakcje sprzed daty startu budżetu pomijamy.
-    const inRange = transactions.filter((tx) => !startDate || tx.date >= startDate);
-    result.skipped += transactions.length - inRange.length;
-    if (inRange.length === 0) continue;
-
-    const ids = inRange.map((tx) => tx.externalId);
-    const { data: knownRows } = await supabase
-      .from("imported_receipts")
-      .select("external_id")
-      .eq("family_id", familyId)
-      .eq("provider", ENABLE_BANKING_PROVIDER)
-      .in("external_id", ids);
-    const known = new Set(
-      (Array.isArray(knownRows) ? knownRows : []).map((row) =>
-        String((row as { external_id?: unknown }).external_id)
-      )
-    );
-
-    for (const tx of inRange) {
-      if (known.has(tx.externalId)) {
-        result.skipped += 1;
-        continue;
-      }
+  for (const connection of syncable) {
+    const label = connectionLabel(connection);
+    const accountMap = connection.account_map ?? {};
+    for (const uid of Object.keys(accountMap)) {
+      const accountId = accountMap[uid];
+      let transactions;
       try {
-        const categoryId = tx.amount < 0 ? suggestCategoryForPayee(tx.payee, payeeRules) : null;
-        const payload = {
-          account_id: accountId,
-          category_id: categoryId,
-          amount: tx.amount,
-          payee: tx.payee,
-          memo: tx.memo,
-          date: tx.date,
-          source: "import",
-          cleared: true,
-          family_id: familyId,
-          added_by: userId,
-          paid_by: userId,
-        };
-        const inserted = await insertRowWithSchemaRepair(
-          async (row) => {
-            const once = await supabase.from("transactions").insert(row).select("id").single();
-            return { data: once.data as { id?: unknown } | null, error: once.error };
-          },
-          payload
-        );
-        if (inserted.error || !inserted.data) {
-          result.errors.push(`Transakcja ${tx.date} ${tx.payee}: ${inserted.error ?? "błąd zapisu"}`);
-          continue;
-        }
-        const transactionId = inserted.data.id;
-        const dedupe = await supabase.from("imported_receipts").insert({
-          family_id: familyId,
-          provider: ENABLE_BANKING_PROVIDER,
-          external_id: tx.externalId,
-          transaction_id: typeof transactionId === "string" ? transactionId : null,
-        });
-        if (dedupe.error) {
-          result.errors.push(`Transakcja ${tx.date} ${tx.payee}: dedup — ${dedupe.error.message}`);
-          continue;
-        }
-        result.imported += 1;
+        transactions = await fetchAccountTransactions(config, uid, dateFrom, fetchImpl, label);
       } catch (error) {
         result.errors.push(
-          `Transakcja ${tx.date} ${tx.payee}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
+          `${label}, konto ${uid.slice(0, 8)}…: ${error instanceof Error ? error.message : "błąd pobierania"}`
         );
+        continue;
+      }
+      result.accountsSynced += 1;
+      if (transactions.length === 0) continue;
+
+      // Transakcje sprzed daty startu budżetu i w obcych walutach pomijamy
+      // (budżet prowadzony jest w PLN; wielowalutowy Revolut zwraca też EUR itd.).
+      const inRange = transactions.filter(
+        (tx) => (!startDate || tx.date >= startDate) && (!tx.currency || tx.currency.toUpperCase() === BUDGET_CURRENCY)
+      );
+      result.skipped += transactions.length - inRange.length;
+      if (inRange.length === 0) continue;
+
+      const ids = inRange.map((tx) => dedupeExternalId(connection.id, tx.externalId));
+      const { data: knownRows } = await supabase
+        .from("imported_receipts")
+        .select("external_id")
+        .eq("family_id", familyId)
+        .eq("provider", ENABLE_BANKING_PROVIDER)
+        .in("external_id", ids);
+      const known = new Set(
+        (Array.isArray(knownRows) ? knownRows : []).map((row) =>
+          String((row as { external_id?: unknown }).external_id)
+        )
+      );
+
+      for (const tx of inRange) {
+        const externalId = dedupeExternalId(connection.id, tx.externalId);
+        if (known.has(externalId)) {
+          result.skipped += 1;
+          continue;
+        }
+        try {
+          const categoryId = tx.amount < 0 ? suggestCategoryForPayee(tx.payee, payeeRules) : null;
+          const payload = {
+            account_id: accountId,
+            category_id: categoryId,
+            amount: tx.amount,
+            payee: tx.payee,
+            memo: tx.memo,
+            date: tx.date,
+            source: "import",
+            cleared: true,
+            family_id: familyId,
+            added_by: userId,
+            paid_by: userId,
+          };
+          const inserted = await insertRowWithSchemaRepair(
+            async (row) => {
+              const once = await supabase.from("transactions").insert(row).select("id").single();
+              return { data: once.data as { id?: unknown } | null, error: once.error };
+            },
+            payload
+          );
+          if (inserted.error || !inserted.data) {
+            result.errors.push(`Transakcja ${tx.date} ${tx.payee}: ${inserted.error ?? "błąd zapisu"}`);
+            continue;
+          }
+          const transactionId = inserted.data.id;
+          const dedupe = await supabase.from("imported_receipts").insert({
+            family_id: familyId,
+            provider: ENABLE_BANKING_PROVIDER,
+            external_id: externalId,
+            transaction_id: typeof transactionId === "string" ? transactionId : null,
+          });
+          if (dedupe.error) {
+            result.errors.push(`Transakcja ${tx.date} ${tx.payee}: dedup — ${dedupe.error.message}`);
+            continue;
+          }
+          result.imported += 1;
+        } catch (error) {
+          result.errors.push(
+            `Transakcja ${tx.date} ${tx.payee}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
+          );
+        }
       }
     }
   }

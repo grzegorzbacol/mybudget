@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createSession, getEnableBankingConfig } from "@/lib/enable-banking";
-import { loadBankIntegration, saveBankCredentials, type BankSyncClient } from "@/lib/enable-banking-sync";
+import {
+  loadBankIntegration,
+  newConnectionId,
+  saveBankCredentials,
+  type BankConnection,
+  type BankSyncClient,
+} from "@/lib/enable-banking-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -44,29 +50,48 @@ export async function GET(request: Request) {
   if ("error" in loaded && loaded.error) {
     return redirectToSettings(request, "error", loaded.error);
   }
-  const current = ("integration" in loaded ? loaded.integration : null)?.credentials ?? {};
-  if (!current.pending_state || current.pending_state !== state) {
+  const current = ("integration" in loaded ? loaded.integration : null)?.credentials ?? { connections: [] };
+  const pending = current.pending;
+  if (!pending || pending.state !== state) {
     return redirectToSettings(request, "error", "Nieprawidłowy stan autoryzacji — zacznij od nowa");
   }
 
   try {
     const session = await createSession(config, code);
 
+    // Cel: połączenie wskazane przy odnowieniu, w drugiej kolejności ten sam
+    // bank (ponowne „dodanie" mBanku nie dubluje wpisu), inaczej nowe.
+    const target =
+      (pending.connection_id
+        ? current.connections.find((connection) => connection.id === pending.connection_id)
+        : undefined) ??
+      current.connections.find(
+        (connection) =>
+          (connection.aspsp_name ?? "").toLowerCase() === pending.aspsp_name.toLowerCase() &&
+          (connection.aspsp_country ?? "").toUpperCase() === pending.aspsp_country.toUpperCase()
+      );
+
     // Stare mapowanie zachowujemy dla kont, które wróciły z tym samym uid.
     const returnedUids = new Set(session.accounts.map((account) => account.uid));
-    const previousMap = current.account_map ?? {};
+    const previousMap = target?.account_map ?? {};
     const accountMap = Object.fromEntries(
       Object.entries(previousMap).filter(([uid]) => returnedUids.has(uid))
     );
 
-    const saved = await saveBankCredentials(supabase, ctx.family.id, {
-      aspsp_name: current.aspsp_name,
-      aspsp_country: current.aspsp_country,
+    const updated: BankConnection = {
+      id: target?.id ?? newConnectionId(),
+      aspsp_name: pending.aspsp_name,
+      aspsp_country: pending.aspsp_country,
       session_id: session.sessionId,
       valid_until: session.validUntil ?? undefined,
       accounts: session.accounts,
       account_map: accountMap,
-    });
+    };
+    const connections = target
+      ? current.connections.map((connection) => (connection.id === target.id ? updated : connection))
+      : [...current.connections, updated];
+
+    const saved = await saveBankCredentials(supabase, ctx.family.id, { connections, pending: undefined });
     if (saved.error) {
       return redirectToSettings(request, "error", saved.error);
     }
@@ -77,8 +102,8 @@ export async function GET(request: Request) {
       action: "connect",
       entityType: "integration",
       entityId: "enablebanking",
-      summary: `Połączono bank przez Enable Banking${current.aspsp_name ? ` (${current.aspsp_name})` : ""}`,
-      details: { aspsp_name: current.aspsp_name ?? null, accounts: session.accounts.length },
+      summary: `Połączono bank przez Enable Banking (${pending.aspsp_name})`,
+      details: { aspsp_name: pending.aspsp_name, accounts: session.accounts.length },
     });
 
     return redirectToSettings(request, "connected");
