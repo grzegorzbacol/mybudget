@@ -98,10 +98,12 @@ function readStaleHours(body: { staleHours?: unknown }): number | null {
 }
 
 /**
- * Pętla crona startuje od nowa przy każdym deployu, a bank liczy każde
- * pobranie w tle (limit 4 na dobę). Świeżo zsynchronizowane rodziny pomijamy.
+ * Cron chodzi o stałych godzinach co 6 h, a bank liczy każde pobranie w tle
+ * (limit 4 na dobę). Rodzinę zsynchronizowaną niedawno (np. ręcznie przez
+ * użytkownika) pomijamy — próg poniżej 6 h, by kolejny slot nie odpadł przez
+ * last_sync_at zapisany chwilę po poprzednim.
  */
-const CRON_MIN_INTERVAL_HOURS = 6;
+const CRON_MIN_INTERVAL_HOURS = 3;
 
 async function cronSync() {
   const admin = createAdminClient() as unknown as BankSyncClient;

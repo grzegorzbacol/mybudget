@@ -39,7 +39,8 @@ na aplikację.
 | --- | --- |
 | `ENABLE_BANKING_APP_ID` | Application ID z Control Panelu |
 | `ENABLE_BANKING_PRIVATE_KEY` | Zawartość klucza prywatnego PEM. Wklej z `\n` zamiast nowych linii **albo** jako base64 całego pliku (`base64 -i enablebanking.key`) — oba formaty są obsługiwane |
-| `BANK_SYNC_INTERVAL_HOURS` | (opcjonalnie) co ile godzin cron, domyślnie `24` |
+| `BANK_SYNC_HOURS` | (opcjonalnie) godziny crona, domyślnie `0 6 12 18` — bank dopuszcza 4 pobrania w tle na dobę |
+| `BANK_SYNC_TZ` | (opcjonalnie) strefa czasowa godzin crona, domyślnie `Europe/Warsaw` |
 | `BANK_SYNC_DISABLED` | (opcjonalnie) `1` wyłącza pętlę |
 
 Pętla cron używa istniejącego `SETUP_SECRET` (jak synchronizacja Lidl Plus) i startuje

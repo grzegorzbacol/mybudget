@@ -200,15 +200,44 @@ else
 fi
 
 # Automatyczna synchronizacja banku (Enable Banking): pętla w tle woła tryb cron
-# POST /api/integrations/enablebanking/sync z Bearer SETUP_SECRET.
-# Wyłączenie: BANK_SYNC_DISABLED=1. Interwał: BANK_SYNC_INTERVAL_HOURS (domyślnie 24).
+# POST /api/integrations/enablebanking/sync z Bearer SETUP_SECRET o stałych
+# godzinach zegarowych. Bank (PSD2) dopuszcza 4 pobrania w tle na dobę na konto,
+# więc domyślnie 4 sloty i żadnego biegu przy starcie kontenera (deploy nie zjada limitu).
+# Wyłączenie: BANK_SYNC_DISABLED=1. Godziny: BANK_SYNC_HOURS (domyślnie "0 6 12 18"),
+# strefa: BANK_SYNC_TZ (domyślnie Europe/Warsaw).
 if [ -n "${SETUP_SECRET:-}" ] && [ "${BANK_SYNC_DISABLED:-0}" != "1" ]; then
-  bank_hours="${BANK_SYNC_INTERVAL_HOURS:-24}"
-  echo "Starting bank (Enable Banking) auto-sync loop (every ${bank_hours}h)..."
+  export BANK_SYNC_HOURS="${BANK_SYNC_HOURS:-0 6 12 18}"
+  export BANK_SYNC_TZ="${BANK_SYNC_TZ:-Europe/Warsaw}"
+  echo "Starting bank (Enable Banking) auto-sync loop (at hours: ${BANK_SYNC_HOURS}, ${BANK_SYNC_TZ})..."
   (
-    # Daj serwerowi czas na start; przesunięcie względem pętli Lidla.
-    sleep 180
     while :; do
+      # Sekundy do najbliższego slotu w strefie BANK_SYNC_TZ (+5 s zapasu).
+      wait_s=$(node -e '
+const slots = (process.env.BANK_SYNC_HOURS || "")
+  .split(/[\s,]+/)
+  .filter(Boolean)
+  .map(Number)
+  .filter((h) => Number.isInteger(h) && h >= 0 && h <= 23);
+if (slots.length === 0) slots.push(0, 6, 12, 18);
+let parts;
+try {
+  parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: process.env.BANK_SYNC_TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+} catch {
+  parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+}
+const get = (type) => Number(parts.find((p) => p.type === type).value);
+const now = get("hour") * 3600 + get("minute") * 60 + get("second");
+const waits = slots.map((h) => (h * 3600 - now + 86400) % 86400).map((w) => (w === 0 ? 86400 : w));
+console.log(Math.min(...waits) + 5);
+' 2>/dev/null)
+      case "$wait_s" in
+        ''|*[!0-9]*) wait_s=3600 ;;
+      esac
+      sleep "$wait_s"
       node -e '
 const port = process.env.PORT || 3000;
 fetch(`http://127.0.0.1:${port}/api/integrations/enablebanking/sync`, {
@@ -221,7 +250,6 @@ fetch(`http://127.0.0.1:${port}/api/integrations/enablebanking/sync`, {
   })
   .catch((err) => console.error(`[bank-sync] ${err.message}`));
 ' || true
-      sleep $(( bank_hours * 3600 ))
     done
   ) &
 else

@@ -43,7 +43,8 @@ W Coolify → **Environment Variables** ustaw jako **Build Variable** (dostępne
 | `LIDL_SYNC_DISABLED` | Opcjonalnie: `1` wyłącza pętlę auto-sync (ręczny przycisk w Ustawieniach dalej działa). |
 | `ENABLE_BANKING_APP_ID` | Application ID z Control Panelu Enable Banking — automatyczny import transakcji z banku (zob. `docs/ENABLE_BANKING.md`). |
 | `ENABLE_BANKING_PRIVATE_KEY` | Klucz prywatny PEM aplikacji Enable Banking (z `\n` albo base64). |
-| `BANK_SYNC_INTERVAL_HOURS` | Opcjonalnie: co ile godzin pętla synchronizuje transakcje bankowe (domyślnie `24`). |
+| `BANK_SYNC_HOURS` | Opcjonalnie: godziny zegarowe, o których pętla synchronizuje transakcje bankowe (domyślnie `0 6 12 18`; bank dopuszcza 4 pobrania w tle na dobę). |
+| `BANK_SYNC_TZ` | Opcjonalnie: strefa czasowa tych godzin (domyślnie `Europe/Warsaw`). |
 | `BANK_SYNC_DISABLED` | Opcjonalnie: `1` wyłącza pętlę bankową (ręczny przycisk w Ustawieniach dalej działa). |
 
 ### Automatyczna synchronizacja Lidl Plus
