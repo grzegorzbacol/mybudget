@@ -135,6 +135,9 @@ describe("parseEbTransaction", () => {
 
   it("transakcje oczekujące nie są zaksięgowane", () => {
     expect(parseEbTransaction({ ...base, status: "PDNG" })?.booked).toBe(false);
+    expect(parseEbTransaction({ ...base, status: "PDNG" })?.pending).toBe(true);
+    expect(parseEbTransaction({ ...base, status: "HOLD" })?.pending).toBe(true);
+    expect(parseEbTransaction({ ...base, status: "RJCT" })?.pending).toBe(false);
   });
 
   it("odrzuca śmieci: brak kwoty, zero, brak daty", () => {

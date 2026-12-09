@@ -11,6 +11,7 @@ import {
   syncAllBankIntegrations,
   syncBankTransactions,
   type BankSyncClient,
+  type BankSyncResult,
 } from "@/lib/enable-banking-sync";
 
 export const maxDuration = 300;
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: result.error, code: result.code ?? null }, { status: result.status });
   }
 
-  if (result.imported > 0 || result.reassigned > 0 || result.flaggedCash > 0) {
+  if (hasBankSyncChanges(result)) {
     await logActivity(ctx.supabase, {
       familyId: ctx.family.id,
       userId: ctx.user.id,
@@ -69,12 +70,15 @@ export async function POST(request: Request) {
         result.duplicates ? `, pominięto ${result.duplicates} duplikatów paragonów` : ""
       }${result.reassigned ? `, przeniesiono ${result.reassigned} paragonów na konto płatności` : ""}${
         result.flaggedCash ? `, oznaczono ${result.flaggedCash} paragonów jako prawdopodobną gotówkę` : ""
-      }${result.errors?.length ? `, błędów: ${result.errors.length}` : ""}`,
+      }${pendingSummary(result)}${result.errors?.length ? `, błędów: ${result.errors.length}` : ""}`,
       details: {
         imported: result.imported,
         duplicates: result.duplicates ?? 0,
         reassigned: result.reassigned ?? 0,
         flaggedCash: result.flaggedCash ?? 0,
+        pending: result.pending,
+        confirmed: result.confirmed,
+        released: result.released,
         errors: result.errors ?? [],
       },
       source: "bank_sync",
@@ -82,6 +86,24 @@ export async function POST(request: Request) {
     invalidateFamilyBudgetCache(ctx.family.id);
   }
   return NextResponse.json(result);
+}
+
+/** Czy synchronizacja zmieniła dane budżetu (log aktywności + unieważnienie cache). */
+function hasBankSyncChanges(result: BankSyncResult): boolean {
+  return (
+    result.imported > 0 ||
+    result.reassigned > 0 ||
+    result.flaggedCash > 0 ||
+    result.pending > 0 ||
+    result.confirmed > 0 ||
+    result.released > 0
+  );
+}
+
+function pendingSummary(result: BankSyncResult): string {
+  return `${result.pending ? `, dodano ${result.pending} blokad` : ""}${
+    result.confirmed ? `, zaksięgowano ${result.confirmed} blokad` : ""
+  }${result.released ? `, usunięto ${result.released} zwolnionych blokad` : ""}`;
 }
 
 async function readBody(request: Request): Promise<{ staleHours?: unknown }> {
@@ -119,16 +141,22 @@ async function cronSync() {
       errors += 1;
       continue;
     }
-    if (family.result.imported > 0 || family.result.reassigned > 0 || family.result.flaggedCash > 0) {
+    if (hasBankSyncChanges(family.result)) {
       imported += family.result.imported;
       await logActivity(admin, {
         familyId: family.familyId,
         action: "import",
         entityType: "import",
-        summary: `Automatyczna synchronizacja banku (cron): zaimportowano ${family.result.imported} transakcji${
+        summary: `Automatyczna synchronizacja banku (cron): zaimportowano ${family.result.imported} transakcji${pendingSummary(family.result)}${
           family.result.errors.length ? `, błędów: ${family.result.errors.length}` : ""
         }`,
-        details: { imported: family.result.imported, errors: family.result.errors },
+        details: {
+          imported: family.result.imported,
+          pending: family.result.pending,
+          confirmed: family.result.confirmed,
+          released: family.result.released,
+          errors: family.result.errors,
+        },
         source: "bank_sync",
       });
       invalidateFamilyBudgetCache(family.familyId);

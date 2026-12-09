@@ -521,6 +521,12 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                   {t.payment_unconfirmed && (
                     <span className="font-medium text-destructive"> · Brak w banku — gotówka?</span>
                   )}
+                  {t.cleared === false && (
+                    <span className="font-medium text-amber-600 dark:text-amber-400">
+                      {" "}
+                      · Blokada — czeka na zaksięgowanie
+                    </span>
+                  )}
                 </p>
               </div>
               <span className={cn("shrink-0 font-semibold", transactionAmountClass(t, accountScoped))}>

@@ -211,6 +211,17 @@ function TransactionDetailBody({
         <p className="text-sm text-muted-foreground">{transaction.date}</p>
       </div>
 
+      {transaction.cleared === false && (
+        <div className="rounded-lg border border-amber-500/60 bg-amber-500/5 p-3 text-sm">
+          <p className="font-medium text-amber-600 dark:text-amber-400">Blokada w banku</p>
+          <p className="mt-1 text-muted-foreground">
+            Bank widzi tę płatność, ale jeszcze jej nie zaksięgował (zwykle 1–3 dni robocze).
+            Po zaksięgowaniu oznaczenie zniknie samo, a koperta zostanie. Jeśli bank zwolni
+            blokadę bez obciążenia, transakcja zniknie przy synchronizacji.
+          </p>
+        </div>
+      )}
+
       {transaction.payment_unconfirmed && (
         <div className="rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-sm">
           <p className="font-medium text-destructive">Nie znaleziono tej płatności w banku</p>

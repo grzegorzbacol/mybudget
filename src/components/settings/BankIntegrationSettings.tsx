@@ -194,11 +194,28 @@ export function BankIntegrationSettings() {
   const sync = useMutation({
     mutationFn: async () =>
       readJson(await fetch("/api/integrations/enablebanking/sync", { method: "POST" })),
-    onSuccess: (data: { imported: number; skipped: number; duplicates?: number; errors: string[] }) => {
+    onSuccess: (data: {
+      imported: number;
+      skipped: number;
+      duplicates?: number;
+      pending?: number;
+      confirmed?: number;
+      released?: number;
+      errors: string[];
+    }) => {
       if (data.imported > 0) {
         toast.success(`Zaimportowano ${data.imported} transakcji z banku`);
-      } else {
+      } else if (!data.pending && !data.confirmed && !data.released) {
         toast.info("Brak nowych transakcji w banku");
+      }
+      if (data.pending) {
+        toast.info(`Dodano blokady czekające na zaksięgowanie: ${data.pending}`);
+      }
+      if (data.confirmed) {
+        toast.success(`Bank zaksięgował wcześniejsze blokady: ${data.confirmed}`);
+      }
+      if (data.released) {
+        toast.info(`Usunięto blokady zwolnione przez bank: ${data.released}`);
       }
       if (data.duplicates) {
         toast.info(`Pominięto ${data.duplicates} płatności, które są już w budżecie jako paragony (np. Lidl)`);

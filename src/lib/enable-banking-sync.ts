@@ -234,6 +234,12 @@ export type BankSyncResult = {
   reassigned: number;
   /** Paragony bez pokrycia w banku po okresie oczekiwania — prawdopodobnie gotówka. */
   flaggedCash: number;
+  /** Nowe blokady (płatności czekające na zaksięgowanie) dodane jako niezaksięgowane. */
+  pending: number;
+  /** Blokady, które bank właśnie zaksięgował — ta sama transakcja, już potwierdzona. */
+  confirmed: number;
+  /** Blokady zwolnione przez bank bez zaksięgowania — usunięte z budżetu. */
+  released: number;
   errors: string[];
   accountsSynced: number;
 };
@@ -428,6 +434,142 @@ export async function flagUnconfirmedLidlReceipts(options: {
   return { flagged: unconfirmed.length, errors: [] };
 }
 
+// ---------------------------------------------------------------------------
+// Blokady (transakcje oczekujące). Wchodzą do budżetu od razu jako
+// niezaksięgowane (cleared = false); wpis w imported_receipts z prefiksem
+// `pdng:` śledzi je do chwili zaksięgowania albo zwolnienia przez bank.
+// ---------------------------------------------------------------------------
+
+/** Blokada może wisieć kilka dni; po tylu bez śladu w banku uznajemy ją za zwolnioną. */
+export const PENDING_MAX_DAYS = 14;
+
+/** Otwarta blokada — bank jeszcze jej nie zaksięgował. */
+export function pendingExternalId(connectionId: string, externalId: string): string {
+  return dedupeExternalId(connectionId, `pdng:${externalId}`);
+}
+
+/** Blokada już rozliczona — wpis zostaje, by bank nie wprowadził jej drugi raz. */
+export function settledPendingExternalId(connectionId: string, externalId: string): string {
+  return dedupeExternalId(connectionId, `pdngdone:${externalId}`);
+}
+
+export type OpenPending = {
+  externalId: string;
+  id: string;
+  date: string;
+  amount: number;
+  /** Noga przelewu własnego — nie usuwamy jej, by nie osierocić drugiej strony. */
+  transfer: boolean;
+  used: boolean;
+};
+
+/**
+ * Dopasowuje zaksięgowaną transakcję do otwartej blokady na tym samym koncie:
+ * ta sama kwota, blokada najwyżej PENDING_MAX_DAYS przed księgowaniem
+ * (i do 1 dnia po — strefy czasowe). Przy kilku kandydatach wygrywa najbliższa data.
+ */
+export function matchOpenPending(
+  open: OpenPending[],
+  booked: { amount: number; date: string }
+): OpenPending | null {
+  const earliest = addDaysIso(booked.date, -PENDING_MAX_DAYS);
+  const latest = addDaysIso(booked.date, 1);
+  let best: OpenPending | null = null;
+  let bestDiff = Infinity;
+  for (const candidate of open) {
+    if (candidate.used) continue;
+    if (Math.abs(candidate.amount - booked.amount) >= 0.005) continue;
+    if (candidate.date < earliest || candidate.date > latest) continue;
+    const diff = Math.abs(Date.parse(candidate.date) - Date.parse(booked.date));
+    if (diff < bestDiff) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
+/** Otwarte blokady połączenia na danym koncie (bez tych przejętych przez paragon). */
+async function loadOpenPending(
+  supabase: BankSyncClient,
+  familyId: string,
+  connectionId: string,
+  accountId: string
+): Promise<OpenPending[]> {
+  const { data: trackRows } = await supabase
+    .from("imported_receipts")
+    .select("external_id, transaction_id")
+    .eq("family_id", familyId)
+    .eq("provider", ENABLE_BANKING_PROVIDER)
+    .like("external_id", `${pendingExternalId(connectionId, "")}%`)
+    .not("transaction_id", "is", null);
+  const tracked = (Array.isArray(trackRows) ? trackRows : [])
+    .map((row) => row as { external_id?: unknown; transaction_id?: unknown })
+    .filter(
+      (row): row is { external_id: string; transaction_id: string } =>
+        typeof row.external_id === "string" && typeof row.transaction_id === "string"
+    );
+  if (tracked.length === 0) return [];
+  const ids = tracked.map((row) => row.transaction_id);
+
+  // Paragon (np. Lidl) mógł przejąć blokadę — taka transakcja nie jest już „nasza”.
+  const { data: receiptRows } = await supabase
+    .from("imported_receipts")
+    .select("transaction_id")
+    .eq("family_id", familyId)
+    .not("provider", "eq", ENABLE_BANKING_PROVIDER)
+    .in("transaction_id", ids);
+  const takenOver = new Set(
+    (Array.isArray(receiptRows) ? receiptRows : []).map((row) =>
+      String((row as { transaction_id?: unknown }).transaction_id)
+    )
+  );
+
+  const loadTx = (columns: string) =>
+    supabase.from("transactions").select(columns).eq("family_id", familyId).in("id", ids);
+  let txRes = await loadTx("id, account_id, date, amount, transfer_id");
+  // Stary schemat bez kolumn transferu — wtedy żadna blokada nie jest nogą przelewu.
+  if (txRes.error) txRes = await loadTx("id, account_id, date, amount");
+  const txRows = txRes.data;
+  const byId = new Map(
+    (Array.isArray(txRows) ? txRows : [])
+      .map(
+        (row) =>
+          row as { id?: unknown; account_id?: unknown; date?: unknown; amount?: unknown; transfer_id?: unknown }
+      )
+      .filter((row) => typeof row.id === "string" && row.account_id === accountId && typeof row.date === "string")
+      .map((row) => [
+        row.id as string,
+        { date: row.date as string, amount: Number(row.amount), transfer: row.transfer_id != null },
+      ])
+  );
+  return tracked
+    .filter((row) => byId.has(row.transaction_id) && !takenOver.has(row.transaction_id))
+    .map((row) => ({
+      externalId: row.external_id,
+      id: row.transaction_id,
+      date: byId.get(row.transaction_id)!.date,
+      amount: byId.get(row.transaction_id)!.amount,
+      transfer: byId.get(row.transaction_id)!.transfer,
+      used: false,
+    }));
+}
+
+/**
+ * Blokada, której bank już nie pokazuje i której nie zaksięgował, została
+ * zwolniona. Starszych niż okno pobierania nie oceniamy (bank ich nie oddaje,
+ * choć mogą wciąż wisieć) — chyba że przekroczyły PENDING_MAX_DAYS.
+ */
+export function isPendingReleased(
+  pending: Pick<OpenPending, "externalId" | "date" | "used">,
+  stillListed: ReadonlySet<string>,
+  dateFrom: string,
+  today: string
+): boolean {
+  if (pending.used || stillListed.has(pending.externalId)) return false;
+  return pending.date >= dateFrom || pending.date < addDaysIso(today, -PENDING_MAX_DAYS);
+}
+
 /** Błąd pobrania konta w formie zrozumiałej dla użytkownika (429 = limit PSD2, nie awaria). */
 export function describeFetchError(error: unknown): string {
   if (error instanceof EnableBankingError && error.status === 429) {
@@ -488,6 +630,9 @@ export async function syncBankTransactions(options: {
     duplicates: 0,
     reassigned: 0,
     flaggedCash: 0,
+    pending: 0,
+    confirmed: 0,
+    released: 0,
     errors: [],
     accountsSynced: 0,
   };
@@ -526,7 +671,6 @@ export async function syncBankTransactions(options: {
         continue;
       }
       result.accountsSynced += 1;
-      if (transactions.length === 0) continue;
 
       // Transakcje sprzed daty startu budżetu i w obcych walutach pomijamy
       // (budżet prowadzony jest w PLN; wielowalutowy Revolut zwraca też EUR itd.).
@@ -534,25 +678,73 @@ export async function syncBankTransactions(options: {
         (tx) => (!startDate || tx.date >= startDate) && (!tx.currency || tx.currency.toUpperCase() === BUDGET_CURRENCY)
       );
       result.skipped += transactions.length - inRange.length;
-      if (inRange.length === 0) continue;
+      const bookedRows = inRange.filter((tx) => tx.booked);
+      const pendingRows = inRange.filter((tx) => !tx.booked);
+      const openPending = await loadOpenPending(supabase, familyId, connection.id, accountId);
+      if (inRange.length === 0 && openPending.length === 0) continue;
 
-      const ids = inRange.map((tx) => dedupeExternalId(connection.id, tx.externalId));
-      const { data: knownRows } = await supabase
-        .from("imported_receipts")
-        .select("external_id")
-        .eq("family_id", familyId)
-        .eq("provider", ENABLE_BANKING_PROVIDER)
-        .in("external_id", ids);
+      const ids = [
+        ...bookedRows.map((tx) => dedupeExternalId(connection.id, tx.externalId)),
+        ...pendingRows.flatMap((tx) => [
+          pendingExternalId(connection.id, tx.externalId),
+          settledPendingExternalId(connection.id, tx.externalId),
+        ]),
+      ];
+      const { data: knownRows } =
+        ids.length > 0
+          ? await supabase
+              .from("imported_receipts")
+              .select("external_id")
+              .eq("family_id", familyId)
+              .eq("provider", ENABLE_BANKING_PROVIDER)
+              .in("external_id", ids)
+          : { data: [] };
       const known = new Set(
         (Array.isArray(knownRows) ? knownRows : []).map((row) =>
           String((row as { external_id?: unknown }).external_id)
         )
       );
 
-      for (const tx of inRange) {
+      for (const tx of bookedRows) {
         const externalId = dedupeExternalId(connection.id, tx.externalId);
         if (known.has(externalId)) {
           result.skipped += 1;
+          continue;
+        }
+        // Bank zaksięgował wcześniejszą blokadę: ta sama transakcja zostaje
+        // (z kopertą i ewentualnym powiązaniem w transfer), tylko przestaje
+        // być oczekująca. Stary wpis śledzący zmienia się w „rozliczony”.
+        const settled = matchOpenPending(openPending, tx);
+        if (settled) {
+          settled.used = true;
+          const confirm = await supabase
+            .from("transactions")
+            .update({ cleared: true })
+            .eq("id", settled.id)
+            .eq("family_id", familyId);
+          const dedupe = confirm.error
+            ? confirm
+            : await supabase.from("imported_receipts").insert({
+                family_id: familyId,
+                provider: ENABLE_BANKING_PROVIDER,
+                external_id: externalId,
+                transaction_id: settled.id,
+              });
+          if (dedupe.error) {
+            result.errors.push(`Transakcja ${tx.date} ${tx.payee}: potwierdzenie blokady — ${dedupe.error.message}`);
+            continue;
+          }
+          const settledId = settled.externalId.replace("pdng:", "pdngdone:");
+          const retire = await supabase
+            .from("imported_receipts")
+            .update({ external_id: settledId })
+            .eq("family_id", familyId)
+            .eq("provider", ENABLE_BANKING_PROVIDER)
+            .eq("external_id", settled.externalId);
+          if (retire.error) {
+            result.errors.push(`Transakcja ${tx.date} ${tx.payee}: zamknięcie blokady — ${retire.error.message}`);
+          }
+          result.confirmed += 1;
           continue;
         }
         // Ta sama płatność istnieje już jako paragon (np. Lidl Plus) — paragon
@@ -641,6 +833,84 @@ export async function syncBankTransactions(options: {
             `Transakcja ${tx.date} ${tx.payee}: ${error instanceof Error ? error.message : "nieoczekiwany błąd"}`
           );
         }
+      }
+
+      // Blokady: płatności, które bank już widzi, ale jeszcze nie zaksięgował.
+      const stillListed = new Set<string>();
+      for (const tx of pendingRows) {
+        const pendingId = pendingExternalId(connection.id, tx.externalId);
+        stillListed.add(pendingId);
+        if (known.has(pendingId) || known.has(settledPendingExternalId(connection.id, tx.externalId))) continue;
+        // Paragon tej płatności już jest w budżecie — blokada byłaby jego kopią.
+        if (tx.amount < 0 && receiptMatcher.match(accountId, tx.amount, tx.date)) continue;
+        const inserted = await insertRowWithSchemaRepair(
+          async (row) => {
+            const once = await supabase.from("transactions").insert(row).select("id").single();
+            return { data: once.data as { id?: unknown } | null, error: once.error };
+          },
+          {
+            account_id: accountId,
+            category_id: tx.amount < 0 ? suggestCategoryForPayee(tx.payee, payeeRules) : null,
+            amount: tx.amount,
+            payee: tx.payee,
+            memo: tx.memo,
+            date: tx.date,
+            source: "import",
+            cleared: false,
+            family_id: familyId,
+            added_by: userId,
+            paid_by: userId,
+          }
+        );
+        const transactionId = inserted.data?.id;
+        if (inserted.error || typeof transactionId !== "string") {
+          result.errors.push(`Blokada ${tx.date} ${tx.payee}: ${inserted.error ?? "błąd zapisu"}`);
+          continue;
+        }
+        const track = await supabase.from("imported_receipts").insert({
+          family_id: familyId,
+          provider: ENABLE_BANKING_PROVIDER,
+          external_id: pendingId,
+          transaction_id: transactionId,
+        });
+        if (track.error) {
+          result.errors.push(`Blokada ${tx.date} ${tx.payee}: dedup — ${track.error.message}`);
+          continue;
+        }
+        result.pending += 1;
+      }
+
+      // Blokady zwolnione przez bank (zniknęły bez zaksięgowania) znikają z budżetu.
+      const today = (options.now ?? new Date()).toISOString().slice(0, 10);
+      for (const stale of openPending) {
+        if (!isPendingReleased(stale, stillListed, dateFrom, today)) continue;
+        // Noga przelewu własnego zostaje (druga strona istnieje naprawdę) —
+        // kończymy tylko jej śledzenie.
+        if (stale.transfer) {
+          await supabase
+            .from("imported_receipts")
+            .update({ external_id: stale.externalId.replace("pdng:", "pdngdone:") })
+            .eq("family_id", familyId)
+            .eq("provider", ENABLE_BANKING_PROVIDER)
+            .eq("external_id", stale.externalId);
+          continue;
+        }
+        const removed = await supabase
+          .from("transactions")
+          .delete()
+          .eq("family_id", familyId)
+          .eq("id", stale.id);
+        if (removed.error) {
+          result.errors.push(`Blokada ${stale.date}: usunięcie zwolnionej — ${removed.error.message}`);
+          continue;
+        }
+        await supabase
+          .from("imported_receipts")
+          .delete()
+          .eq("family_id", familyId)
+          .eq("provider", ENABLE_BANKING_PROVIDER)
+          .eq("external_id", stale.externalId);
+        result.released += 1;
       }
     }
   }

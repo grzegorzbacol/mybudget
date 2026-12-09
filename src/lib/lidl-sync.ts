@@ -31,6 +31,7 @@ type LidlFilter = PromiseLike<QueryResult> & {
   eq: (column: string, value: string) => LidlFilter;
   in: (column: string, values: readonly string[]) => LidlFilter;
   gte: (column: string, value: string) => LidlFilter;
+  like: (column: string, pattern: string) => LidlFilter;
   not: (column: string, op: string, value: unknown) => LidlFilter;
   order: (column: string, opts?: { ascending?: boolean }) => LidlFilter;
   limit: (count: number) => LidlFilter;

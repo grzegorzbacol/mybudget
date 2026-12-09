@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 const STALE_HOURS = 20;
+/** Liczniki odpowiedzi, które oznaczają zmianę danych w rejestrze. */
+const CHANGE_COUNTERS = ["imported", "reassigned", "flaggedCash", "pending", "confirmed", "released"] as const;
 
 // Jedno wywołanie na załadowanie aplikacji (guard modułowy chroni też przed
 // podwójnym mountem StrictMode) — serwer pomija, gdy last_sync_at jest świeży.
@@ -25,14 +27,11 @@ export function BankAutoSync() {
     })
       .then((res) =>
         res.ok
-          ? (res.json() as Promise<{ imported?: number; reassigned?: number; flaggedCash?: number }>)
+          ? (res.json() as Promise<Partial<Record<(typeof CHANGE_COUNTERS)[number], number>>>)
           : null
       )
       .then((data) => {
-        const changed =
-          (typeof data?.imported === "number" && data.imported > 0) ||
-          (typeof data?.reassigned === "number" && data.reassigned > 0) ||
-          (typeof data?.flaggedCash === "number" && data.flaggedCash > 0);
+        const changed = CHANGE_COUNTERS.some((key) => (data?.[key] ?? 0) > 0);
         if (!cancelled && changed) {
           queryClient.invalidateQueries();
         }

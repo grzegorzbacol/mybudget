@@ -329,6 +329,8 @@ export type EbTransaction = {
   payee: string;
   memo: string | null;
   booked: boolean;
+  /** Blokada / autoryzacja czekająca na zaksięgowanie (status PDNG lub HOLD). */
+  pending: boolean;
 };
 
 type RawTransaction = {
@@ -418,6 +420,7 @@ export function parseEbTransaction(raw: unknown, fallbackPayee = "Bank"): EbTran
     payee: payee.slice(0, 120),
     memo: memo ? memo.slice(0, 500) : null,
     booked: status === "BOOK",
+    pending: status === "PDNG" || status === "HOLD",
   };
 }
 
@@ -452,7 +455,8 @@ export async function fetchAccountTransactions(
     const rawRows = Array.isArray(row?.transactions) ? row.transactions : [];
     for (const rawTx of rawRows) {
       const parsed = parseEbTransaction(rawTx, fallbackPayee);
-      if (parsed && parsed.booked) out.push(parsed);
+      // Zaksięgowane i blokady; anulowane, odrzucone i zaplanowane pomijamy.
+      if (parsed && (parsed.booked || parsed.pending)) out.push(parsed);
     }
     continuationKey =
       typeof row?.continuation_key === "string" && row.continuation_key ? row.continuation_key : null;
