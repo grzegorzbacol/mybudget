@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import {
   consentValidUntil,
+  EnableBankingError,
   fallbackExternalId,
+  fetchAccountTransactions,
   fetchSessionAccounts,
+  psuHeadersFromRequest,
   parseEbTransaction,
   signEnableBankingJwt,
   MAX_CONSENT_SECONDS,
@@ -14,6 +17,7 @@ import {
   computeDateFrom,
   daysUntilExpiry,
   dedupeExternalId,
+  describeFetchError,
   hasConnectedBank,
   isMappableAccount,
   isSessionExpired,
@@ -320,5 +324,73 @@ describe("wielobankowość", () => {
     expect(isMappableAccount({ currency: null })).toBe(true);
     expect(isMappableAccount({ currency: "EUR" })).toBe(false);
     expect(isMappableAccount({ currency: "USD" })).toBe(false);
+  });
+});
+
+describe("nagłówki PSU i limit pobrań w tle", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const config: EnableBankingConfig = {
+    appId: "app-1",
+    privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  };
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  it("buduje nagłówki PSU z żądania przeglądarki za proxy", () => {
+    const psu = psuHeadersFromRequest(
+      new Headers({
+        "x-forwarded-for": "83.12.34.56, 10.0.1.5",
+        "user-agent": "Mozilla/5.0",
+        "accept-language": "pl-PL",
+      })
+    );
+    expect(psu).toEqual({
+      "Psu-Ip-Address": "83.12.34.56",
+      "Psu-User-Agent": "Mozilla/5.0",
+      "Psu-Accept-language": "pl-PL",
+    });
+  });
+
+  it("bez publicznego IP nie wysyła żadnych nagłówków PSU (komplet albo nic)", () => {
+    expect(psuHeadersFromRequest(new Headers({ "user-agent": "Mozilla/5.0" }))).toBeNull();
+    expect(psuHeadersFromRequest(new Headers({ "x-forwarded-for": "127.0.0.1" }))).toBeNull();
+    expect(psuHeadersFromRequest(new Headers({ "x-forwarded-for": "192.168.1.20" }))).toBeNull();
+    expect(psuHeadersFromRequest(new Headers({ "x-forwarded-for": "172.18.0.3" }))).toBeNull();
+  });
+
+  it("przekazuje nagłówki PSU na każdej stronie transakcji", async () => {
+    const seen: Array<string | null> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      seen.push(new Headers(init?.headers).get("Psu-Ip-Address"));
+      return String(input).includes("continuation_key")
+        ? json({ transactions: [] })
+        : json({ transactions: [], continuation_key: "next" });
+    };
+    await fetchAccountTransactions(config, "uid-1", "2026-12-01", fetchImpl, "mBank", {
+      "Psu-Ip-Address": "83.12.34.56",
+    });
+    expect(seen).toEqual(["83.12.34.56", "83.12.34.56"]);
+  });
+
+  it("po 422 (brak wymaganego nagłówka PSU) ponawia bez nagłówków", async () => {
+    const seen: Array<string | null> = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const ip = new Headers(init?.headers).get("Psu-Ip-Address");
+      seen.push(ip);
+      return ip ? json({ message: "PSU_HEADER_NOT_PROVIDED" }, 422) : json({ transactions: [] });
+    };
+    await expect(
+      fetchAccountTransactions(config, "uid-1", "2026-12-01", fetchImpl, "mBank", { "Psu-Ip-Address": "83.12.34.56" })
+    ).resolves.toEqual([]);
+    expect(seen).toEqual(["83.12.34.56", null]);
+  });
+
+  it("429 tłumaczy na zrozumiały komunikat o limicie", () => {
+    const message = describeFetchError(
+      new EnableBankingError("Enable Banking: HTTP 429 TPP daily requests limit of 4 reached.", 429)
+    );
+    expect(message).toContain("limit pobrań w tle");
+    expect(message).not.toContain("HTTP 429");
+    expect(describeFetchError(new EnableBankingError("Enable Banking: HTTP 500 boom", 500))).toContain("HTTP 500");
   });
 });

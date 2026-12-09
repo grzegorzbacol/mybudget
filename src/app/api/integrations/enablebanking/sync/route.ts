@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
+import { psuHeadersFromRequest } from "@/lib/enable-banking";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   hasConnectedBank,
@@ -50,6 +51,8 @@ export async function POST(request: Request) {
     supabase,
     familyId: ctx.family.id,
     userId: ctx.user.id,
+    // Użytkownik jest w aplikacji — pobranie nie zjada dziennego limitu „w tle”.
+    psuHeaders: psuHeadersFromRequest(request.headers),
   });
 
   if ("error" in result) {
@@ -94,9 +97,15 @@ function readStaleHours(body: { staleHours?: unknown }): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/**
+ * Pętla crona startuje od nowa przy każdym deployu, a bank liczy każde
+ * pobranie w tle (limit 4 na dobę). Świeżo zsynchronizowane rodziny pomijamy.
+ */
+const CRON_MIN_INTERVAL_HOURS = 6;
+
 async function cronSync() {
   const admin = createAdminClient() as unknown as BankSyncClient;
-  const outcome = await syncAllBankIntegrations({ supabase: admin });
+  const outcome = await syncAllBankIntegrations({ supabase: admin, staleHours: CRON_MIN_INTERVAL_HOURS });
   if ("error" in outcome) {
     return NextResponse.json({ error: outcome.error }, { status: 500 });
   }
@@ -128,6 +137,7 @@ async function cronSync() {
   return NextResponse.json({
     ok: true,
     familiesSynced: outcome.families.length,
+    skippedFresh: outcome.skippedFresh,
     imported,
     errors,
     families: outcome.families,

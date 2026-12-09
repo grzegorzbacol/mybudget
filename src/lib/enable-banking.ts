@@ -57,16 +57,64 @@ export class EnableBankingError extends Error {
   }
 }
 
+/**
+ * Nagłówki PSU: sygnał dla banku, że użytkownik jest właśnie w aplikacji.
+ * Bez nich pobranie liczy się jako „w tle”, a banki (np. mBank) dopuszczają
+ * tylko 4 takie na dobę na konto. Zasada Enable Banking: albo komplet
+ * wymaganych przez bank nagłówków, albo żaden — stąd nic bez adresu IP.
+ */
+export type PsuHeaders = Record<string, string>;
+
+const PSU_HEADER_SOURCES: Array<[string, string]> = [
+  ["Psu-User-Agent", "user-agent"],
+  ["Psu-Referer", "referer"],
+  ["Psu-Accept", "accept"],
+  ["Psu-Accept-Charset", "accept-charset"],
+  ["Psu-Accept-Encoding", "accept-encoding"],
+  ["Psu-Accept-language", "accept-language"],
+];
+
+/** Publiczny adres klienta; prywatne/loopback (dev, sieć kontenerów) nic bankowi nie mówią. */
+function isPublicIp(ip: string): boolean {
+  if (!/^[0-9a-fA-F:.]{3,45}$/.test(ip)) return false;
+  const lower = ip.toLowerCase();
+  if (lower === "::1" || lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")) return false;
+  const v4 = lower.startsWith("::ffff:") ? lower.slice(7) : lower;
+  const parts = v4.split(".").map(Number);
+  if (parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)) {
+    const [a, b] = parts;
+    if (a === 10 || a === 127 || a === 0) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 169 && b === 254) return false;
+  }
+  return true;
+}
+
+/** Buduje nagłówki PSU z żądania przeglądarki; null, gdy nie znamy publicznego IP użytkownika. */
+export function psuHeadersFromRequest(headers: Pick<Headers, "get">): PsuHeaders | null {
+  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const ip = forwarded || headers.get("x-real-ip")?.trim() || "";
+  if (!ip || !isPublicIp(ip)) return null;
+  const out: PsuHeaders = { "Psu-Ip-Address": ip };
+  for (const [psuName, source] of PSU_HEADER_SOURCES) {
+    const value = headers.get(source)?.trim();
+    if (value) out[psuName] = value.slice(0, 500);
+  }
+  return out;
+}
+
 async function ebFetch(
   config: EnableBankingConfig,
   path: string,
-  init: { method?: string; body?: unknown } = {},
+  init: { method?: string; body?: unknown; psuHeaders?: PsuHeaders | null } = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<unknown> {
   const res = await fetchImpl(`${ENABLE_BANKING_API}${path}`, {
     method: init.method ?? "GET",
     headers: {
       Authorization: `Bearer ${signEnableBankingJwt(config)}`,
+      ...(init.psuHeaders ?? {}),
       ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -380,19 +428,26 @@ export async function fetchAccountTransactions(
   accountUid: string,
   dateFrom: string,
   fetchImpl: typeof fetch = fetch,
-  fallbackPayee = "Bank"
+  fallbackPayee = "Bank",
+  psuHeaders: PsuHeaders | null = null
 ): Promise<EbTransaction[]> {
   const out: EbTransaction[] = [];
   let continuationKey: string | null = null;
+  let psu = psuHeaders;
   for (let page = 0; page < MAX_TRANSACTION_PAGES; page += 1) {
     const params = new URLSearchParams({ date_from: dateFrom });
     if (continuationKey) params.set("continuation_key", continuationKey);
-    const data = await ebFetch(
-      config,
-      `/accounts/${encodeURIComponent(accountUid)}/transactions?${params.toString()}`,
-      {},
-      fetchImpl
-    );
+    const path = `/accounts/${encodeURIComponent(accountUid)}/transactions?${params.toString()}`;
+    let data: unknown;
+    try {
+      data = await ebFetch(config, path, { psuHeaders: psu }, fetchImpl);
+    } catch (error) {
+      // 422 = bank wymaga nagłówka PSU, którego nie mamy (np. geolokalizacji);
+      // niepełny zestaw jest odrzucany, więc wracamy do trybu „w tle”.
+      if (!psu || !(error instanceof EnableBankingError) || error.status !== 422) throw error;
+      psu = null;
+      data = await ebFetch(config, path, {}, fetchImpl);
+    }
     const row = data as { transactions?: unknown; continuation_key?: unknown };
     const rawRows = Array.isArray(row?.transactions) ? row.transactions : [];
     for (const rawTx of rawRows) {

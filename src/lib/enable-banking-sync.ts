@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
   ENABLE_BANKING_PROVIDER,
+  EnableBankingError,
   fetchAccountTransactions,
   getEnableBankingConfig,
   type EbAccount,
   type EnableBankingConfig,
+  type PsuHeaders,
 } from "./enable-banking";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
 import { buildCrossAccountMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
@@ -426,6 +428,14 @@ export async function flagUnconfirmedLidlReceipts(options: {
   return { flagged: unconfirmed.length, errors: [] };
 }
 
+/** Błąd pobrania konta w formie zrozumiałej dla użytkownika (429 = limit PSD2, nie awaria). */
+export function describeFetchError(error: unknown): string {
+  if (error instanceof EnableBankingError && error.status === 429) {
+    return "bank wyczerpał dzienny limit pobrań w tle (PSD2: 4 na dobę) — spróbuj ponownie później, nic nie przepada";
+  }
+  return error instanceof Error ? error.message : "błąd pobierania";
+}
+
 export async function syncBankTransactions(options: {
   supabase: BankSyncClient;
   familyId: string;
@@ -433,6 +443,8 @@ export async function syncBankTransactions(options: {
   config?: EnableBankingConfig | null;
   fetchImpl?: typeof fetch;
   now?: Date;
+  /** Nagłówki PSU żądania użytkownika; brak = pobranie w tle (cron), limitowane przez bank. */
+  psuHeaders?: PsuHeaders | null;
 }): Promise<BankSyncResult | { error: string; status: number; code?: string }> {
   const { supabase, familyId, userId } = options;
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -500,12 +512,17 @@ export async function syncBankTransactions(options: {
       const accountId = accountMap[uid];
       let transactions;
       try {
-        transactions = await fetchAccountTransactions(config, uid, dateFrom, fetchImpl, label);
+        transactions = await fetchAccountTransactions(
+          config,
+          uid,
+          dateFrom,
+          fetchImpl,
+          label,
+          options.psuHeaders ?? null
+        );
       } catch (error) {
         fetchFailures += 1;
-        result.errors.push(
-          `${label}, konto ${uid.slice(0, 8)}…: ${error instanceof Error ? error.message : "błąd pobierania"}`
-        );
+        result.errors.push(`${label}, konto ${uid.slice(0, 8)}…: ${describeFetchError(error)}`);
         continue;
       }
       result.accountsSynced += 1;
@@ -676,7 +693,9 @@ export type BankCronFamilyResult = {
 export async function syncAllBankIntegrations(options: {
   supabase: BankSyncClient;
   fetchImpl?: typeof fetch;
-}): Promise<{ families: BankCronFamilyResult[] } | { error: string }> {
+  /** Pomija rodziny zsynchronizowane w ostatnich N godzinach (oszczędza limit banku). */
+  staleHours?: number;
+}): Promise<{ families: BankCronFamilyResult[]; skippedFresh: number } | { error: string }> {
   const { supabase, fetchImpl } = options;
   const { data, error } = await supabase
     .from("family_integrations")
@@ -689,7 +708,16 @@ export async function syncAllBankIntegrations(options: {
     .filter((id): id is string => typeof id === "string" && id.length > 0);
 
   const families: BankCronFamilyResult[] = [];
+  let skippedFresh = 0;
   for (const familyId of familyIds) {
+    if (options.staleHours) {
+      const loaded = await loadBankIntegration(supabase, familyId);
+      const lastSyncAt = "integration" in loaded && loaded.integration ? loaded.integration.lastSyncAt : null;
+      if (isBankSyncFresh(lastSyncAt, options.staleHours)) {
+        skippedFresh += 1;
+        continue;
+      }
+    }
     const userId = await pickLidlSyncUser(supabase, familyId);
     if (!userId) {
       families.push({
@@ -701,5 +729,5 @@ export async function syncAllBankIntegrations(options: {
     const result = await syncBankTransactions({ supabase, familyId, userId, fetchImpl });
     families.push({ familyId, result });
   }
-  return { families };
+  return { families, skippedFresh };
 }
