@@ -2,19 +2,15 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Users } from "lucide-react";
+import { Users, ChevronRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { formatCurrency } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
 import { useFamilyMembers } from "@/hooks/use-family";
-import { cn } from "@/lib/utils";
-
-interface SettleData {
-  debts: Array<{ from: string; to: string; amount: number; fromName: string; toName: string }>;
-}
+import { formatCurrency } from "@/lib/format";
 
 export function HouseholdStrip() {
   const { data: members } = useFamilyMembers();
-  const { data: settle } = useQuery<SettleData>({
+  const { data: settle } = useQuery<{ debts?: Array<{ fromName: string; toName: string; amount: number }> }>({
     queryKey: ["settle"],
     queryFn: async () => {
       const res = await fetch("/api/settle");
@@ -28,27 +24,33 @@ export function HouseholdStrip() {
 
   return (
     <Card>
-      <CardContent className="flex flex-wrap items-center gap-3 py-4">
-        <Users className="h-5 w-5 text-muted-foreground" />
+      <CardContent className="flex flex-wrap items-center gap-4 py-4">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-info/12 text-info">
+          <Users className="h-4 w-4" />
+        </span>
         <div className="min-w-[180px] flex-1">
-          <p className="text-sm font-medium">Wspólny budżet</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold">Wspólny budżet</p>
+            <Badge variant="neutral">
+              {members.length} {members.length === 1 ? "osoba" : members.length < 5 ? "osoby" : "osób"}
+            </Badge>
+          </div>
           <p className="text-xs text-muted-foreground">
-            {members.length} {members.length === 1 ? "osoba" : members.length < 5 ? "osoby" : "osób"} · wspólne koperty i Do rozdzielenia
-            {" · "}
-            {members.map((m) => m.profile?.display_name ?? "Domownik").join(", ")}
+            {members.map((m) => m.profile?.display_name ?? "Domownik").join(", ")} · wspólne koperty i Do rozdzielenia
           </p>
         </div>
         {debt ? (
-          <p className={cn("text-sm", "text-warning")}>
+          <p className="text-sm font-medium text-warning">
             {debt.fromName} oddaje {formatCurrency(debt.amount)} {debt.toName}
           </p>
         ) : members.length > 1 ? (
-          <p className="text-sm text-muted-foreground">Rozliczenia na czysto</p>
+          <Badge variant="success">Rozliczenia na czysto</Badge>
         ) : (
-          <p className="text-sm text-muted-foreground">Zaproś partnera kodem w ustawieniach</p>
+          <p className="text-sm text-muted-foreground">Zaproś partnera kodem w Konfiguracji</p>
         )}
-        <Link href="/household" className="text-sm text-primary hover:underline">
+        <Link href="/household" className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">
           Członkowie i rozliczenia
+          <ChevronRight className="h-4 w-4" />
         </Link>
       </CardContent>
     </Card>

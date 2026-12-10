@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test.describe("Authentication", () => {
   test("login page renders", async ({ page }) => {
     await page.goto("/login");
-    await expect(page.getByRole("heading", { name: "MyBudget" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Zaloguj się" })).toBeVisible();
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(page.getByLabel("Hasło")).toBeVisible();
     await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeVisible();

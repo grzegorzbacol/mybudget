@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton";
 import { ImportDuplicatesButton } from "@/components/transactions/ImportDuplicatesButton";
 import { useQuery } from "@tanstack/react-query";
+import { PageHeader } from "@/components/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Explainer } from "@/components/Explainer";
 
 export default function ImportPage() {
   const { data: ais } = useQuery({
@@ -20,62 +23,66 @@ export default function ImportPage() {
   });
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Import banku</h1>
-        <p className="text-sm text-muted-foreground">
-          mBank i inne: wgraj CSV albo OFX, albo screen historii. Żywe PSD2 (AIS) jest zaplanowane
-          przez agregator — bez scrapowania banku.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Operacje"
+        title="Import danych finansowych"
+        description="mBank i inne banki: CSV albo OFX, zrzut ekranu historii, albo automat (Enable Banking, Lidl Plus) z Konfiguracji."
+      />
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">CSV / OFX (działa dziś)</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            Plik CSV / OFX <Badge variant="success">działa dziś</Badge>
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-            <li>
-              mBank: Płatności → Historia → <strong>Zestawienie operacji</strong> → CSV (nie „Lista
-              operacji” — tam nie ma nazwy sklepu). Albo OFX/QFX z innego banku.
-            </li>
-            <li>Wybierz konto w budżecie, do którego trafią ruchy.</li>
-            <li>
-              Po imporcie przypisz koperty filtrem „Bez kategorii” albo przyciskiem „Zastosuj
-              reguły” (ostatnia kategoria dla payee).
-            </li>
-            <li>
-              Jeśli lista pokazuje tylko „ZAKUP PRZY UŻYCIU KARTY”: wgraj ten sam CSV jeszcze raz —
-              uzupełnimy nazwy sklepów przy istniejących importach (ta sama data i kwota), bez
-              utraty kategorii. Albo usuń zaznaczone importy i zaimportuj od nowa.
-            </li>
-          </ol>
-          <p className="text-muted-foreground">Obsługiwane nagłówki: mBank, PKO, ING oraz ogólny CSV i OFX.</p>
+          <p className="text-muted-foreground">
+            Obsługiwane nagłówki: mBank, PKO, ING oraz ogólny CSV i OFX. Ruchy trafią na wybrane konto w budżecie.
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <CsvImport />
             <RepairPayeesButton />
             <ImportDuplicatesButton />
+            <Button variant="outline" asChild>
+              <Link href="/transactions?filter=uncategorized">Kolejka bez kategorii</Link>
+            </Button>
           </div>
-          <p className="text-muted-foreground">
-            „Sprawdź duplikaty” znajduje transakcje zaimportowane podwójnie (np. e-paragon Lidl
-            Plus i ten sam zakup z CSV banku — ta sama kwota i data) i pozwala usunąć kopie.
-          </p>
-          <Button variant="outline" asChild>
-            <Link href="/transactions?filter=uncategorized">Kolejka bez kategorii</Link>
-          </Button>
+          <Explainer title="Krok po kroku">
+            <ol className="list-decimal space-y-1 pl-4">
+              <li>
+                mBank: Płatności → Historia → <strong>Zestawienie operacji</strong> → CSV (nie „Lista operacji” — tam nie ma
+                nazwy sklepu). Albo OFX/QFX z innego banku.
+              </li>
+              <li>Wybierz konto w budżecie, do którego trafią ruchy.</li>
+              <li>
+                Po imporcie przypisz koperty filtrem <strong>„Bez kategorii”</strong> albo przyciskiem „Zastosuj reguły”
+                (ostatnia kategoria dla odbiorcy).
+              </li>
+              <li>
+                Jeśli lista pokazuje tylko „ZAKUP PRZY UŻYCIU KARTY”: wgraj ten sam CSV jeszcze raz — uzupełnimy nazwy
+                sklepów przy istniejących importach (ta sama data i kwota), bez utraty kategorii.
+              </li>
+            </ol>
+            <p>
+              <strong>„Sprawdź duplikaty”</strong> znajduje transakcje zaimportowane podwójnie (np. e-paragon Lidl Plus i ten
+              sam zakup z CSV banku — ta sama kwota i data) i pozwala usunąć kopie.
+            </p>
+          </Explainer>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Screen historii (AI)</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            Zrzut ekranu historii <Badge variant="info">AI</Badge>
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-            <li>Zrób czytelny screen listy operacji w aplikacji banku (pełne wiersze z datą i kwotą).</li>
-            <li>Wybierz konto w budżecie i wgraj zdjęcie — AI wyciągnie operacje i dopasuje koperty.</li>
-            <li>Sprawdź listę: edytuj payee/kategorię, pomiń duplikaty, zatwierdź zaznaczone.</li>
-          </ol>
+          <p className="text-muted-foreground">
+            Zrób czytelny screen listy operacji w aplikacji banku (pełne wiersze z datą i kwotą). AI wyciągnie operacje i
+            dopasuje koperty; przed zapisem sprawdzisz listę, pominiesz duplikaty i zatwierdzisz zaznaczone.
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <BankScreenshotImport />
           </div>
@@ -84,7 +91,9 @@ export default function ImportPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Połączenie na żywo (PSD2 / AIS) — później</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            Połączenie na żywo (PSD2 / AIS) <Badge variant="neutral">plan</Badge>
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>

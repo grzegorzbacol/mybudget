@@ -18,6 +18,9 @@ import {
 import { MonthSwitcher } from "@/components/MonthSwitcher";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/PageHeader";
+import { StatCard } from "@/components/StatCard";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -58,10 +61,10 @@ function billAmount(amount: number) {
   return formatCurrency(Math.abs(amount));
 }
 
-const STATUS_STYLE: Record<PaymentStatus, string> = {
-  overdue: "bg-destructive/10 text-destructive",
-  upcoming: "bg-warning/10 text-warning",
-  paid: "bg-success/10 text-success",
+const STATUS_BADGE: Record<PaymentStatus, "destructive" | "warning" | "success"> = {
+  overdue: "destructive",
+  upcoming: "warning",
+  paid: "success",
 };
 
 export default function PaymentsPage() {
@@ -242,19 +245,18 @@ export default function PaymentsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Płatności</h1>
-          <p className="text-sm text-muted-foreground">
-            Rachunki cykliczne — co już opłacone, co czeka, co jest zaległe
-          </p>
-        </div>
-        <Button onClick={openCreate}>
-          <Plus className="mr-2 h-4 w-4" />
-          Dodaj płatność
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Operacje"
+        title="Płatności"
+        description="Rachunki cykliczne — co już opłacone, co czeka, co jest zaległe. Oznaczenie „opłacone” może od razu zapisać transakcję w rejestrze."
+        actions={
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" />
+            Dodaj płatność
+          </Button>
+        }
+      />
 
       <MonthSwitcher year={year} month={month} onChange={(nextYear, nextMonth) => {
         setYear(nextYear);
@@ -342,26 +344,30 @@ export default function PaymentsPage() {
 
       {summary && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryCard
-            title="Zaległe"
-            count={summary.overdueCount}
-            amount={summary.overdueAmount}
-            tone="overdue"
+          <StatCard
+            label="Zaległe"
+            value={formatCurrency(summary.overdueAmount)}
+            hint={paymentsCount(summary.overdueCount)}
+            tone={summary.overdueCount > 0 ? "negative" : "neutral"}
             icon={AlertCircle}
+            help="Rachunki z terminem, który już minął, bez oznaczenia „opłacone”."
+            valueClassName={summary.overdueCount > 0 ? "text-destructive" : undefined}
           />
-          <SummaryCard
-            title="Do zapłaty"
-            count={summary.upcomingCount}
-            amount={summary.upcomingAmount}
-            tone="upcoming"
+          <StatCard
+            label="Do zapłaty"
+            value={formatCurrency(summary.upcomingAmount)}
+            hint={paymentsCount(summary.upcomingCount)}
+            tone="warning"
             icon={CircleDot}
+            help="Rachunki z terminem w tym miesiącu, które jeszcze czekają."
           />
-          <SummaryCard
-            title="Opłacone"
-            count={summary.paidCount}
-            amount={summary.paidAmount}
-            tone="paid"
+          <StatCard
+            label="Opłacone"
+            value={formatCurrency(summary.paidAmount)}
+            hint={paymentsCount(summary.paidCount)}
+            tone="positive"
             icon={CheckCircle2}
+            help="Rachunki oznaczone jako opłacone w tym miesiącu (ręcznie albo rozpoznane po transakcji w rejestrze)."
           />
         </div>
       )}
@@ -416,7 +422,7 @@ export default function PaymentsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Szablony cykliczne</CardTitle>
+          <CardTitle>Szablony cykliczne</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           {(data?.rules ?? []).length === 0 && (
@@ -629,35 +635,12 @@ export default function PaymentsPage() {
   );
 }
 
-function SummaryCard({
-  title,
-  count,
-  amount,
-  tone,
-  icon: Icon,
-}: {
-  title: string;
-  count: number;
-  amount: number;
-  tone: PaymentStatus;
-  icon: typeof AlertCircle;
-}) {
-  return (
-    <Card className={cn(tone === "overdue" && count > 0 && "border-destructive/40")}>
-      <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Icon className="h-4 w-4" />
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className="text-xl font-bold">{formatCurrency(amount)}</p>
-        <p className="text-xs text-muted-foreground">
-          {count} {count === 1 ? "płatność" : "płatności"}
-        </p>
-      </CardContent>
-    </Card>
-  );
+function paymentsCount(count: number): string {
+  const abs = count % 100;
+  const last = abs % 10;
+  if (count === 1) return "1 płatność";
+  if (last >= 2 && last <= 4 && (abs < 12 || abs > 14)) return `${count} płatności`;
+  return `${count} płatności`;
 }
 
 function PaymentSection({
@@ -676,9 +659,12 @@ function PaymentSection({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <CalendarClock className="h-4 w-4" />
+        <CardTitle className="flex items-center gap-2">
+          <CalendarClock className="h-4 w-4 text-muted-foreground" />
           {title}
+          <Badge variant="neutral" className="tnum">
+            {items.length}
+          </Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -687,16 +673,14 @@ function PaymentSection({
             key={item.id}
             className={cn(
               "flex items-center justify-between gap-3 rounded-md border px-3 py-2",
-              item.status === "overdue" && "border-destructive/30",
+              item.status === "overdue" && "border-destructive/30 bg-destructive/5",
               item.status === "paid" && "opacity-80"
             )}
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="truncate font-medium">{item.payee}</p>
-                <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide", STATUS_STYLE[item.status])}>
-                  {PAYMENT_STATUS_LABEL[item.status]}
-                </span>
+                <Badge variant={STATUS_BADGE[item.status]}>{PAYMENT_STATUS_LABEL[item.status]}</Badge>
               </div>
               <p className="text-xs text-muted-foreground">
                 {formatDue(item.dueDate)}
@@ -707,7 +691,7 @@ function PaymentSection({
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              <p className="font-semibold">{billAmount(item.amount)}</p>
+              <p className="tnum font-semibold">{billAmount(item.amount)}</p>
               {item.canPay && (
                 <Button size="sm" onClick={() => onPay(item)} disabled={pending}>
                   Oznacz jako opłacone

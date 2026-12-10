@@ -1,50 +1,49 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import Link from "next/link";
+import { CalendarRange, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/components/PageHeader";
+import { MonthSwitcher } from "@/components/MonthSwitcher";
 import { ReportsCharts } from "@/components/reports/ReportsCharts";
 import { exportReportToPdf } from "@/lib/pdf-export";
 import { getCurrentYearMonth } from "@/lib/format";
-import { MonthSwitcher } from "@/components/MonthSwitcher";
-import type { MonthlyReport } from "@/lib/types";
-import Link from "next/link";
+import { useMonthlyReport } from "@/hooks/use-reports";
+import { cn } from "@/lib/utils";
 
 export default function ReportsPage() {
   const { year: initYear, month: initMonth } = getCurrentYearMonth();
   const [year, setYear] = useState(initYear);
   const [month, setMonth] = useState(initMonth);
 
-  const { data: report, isLoading } = useQuery<MonthlyReport>({
-    queryKey: ["reports", year, month],
-    queryFn: async () => {
-      const res = await fetch(`/api/reports/monthly?year=${year}&month=${month}`);
-      if (!res.ok) throw new Error("Błąd pobierania raportu");
-      return res.json();
-    },
-  });
+  const { data: report, isPending, isError, error, refetch, isFetching } = useMonthlyReport(year, month);
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Raporty</h1>
-        <div className="flex gap-2">
-          <Button variant="ghost" asChild>
-            <Link href="/review">Przegląd miesiąca</Link>
-          </Button>
-          {report && (
-            <Button variant="outline" onClick={() => exportReportToPdf(report)}>
-              <Download className="mr-2 h-4 w-4" />
-              Eksport PDF
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Przegląd"
+        title="Raporty"
+        description="Struktura wydatków, plan vs wykonanie, tempo i trend. Każdy wykres można przełączyć na tabelę."
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/overview">
+                <CalendarRange className="h-4 w-4" />
+                Cały rok
+              </Link>
             </Button>
-          )}
-        </div>
-      </div>
+            {report && (
+              <Button variant="outline" onClick={() => exportReportToPdf(report)}>
+                <Download className="h-4 w-4" />
+                Eksport PDF
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      {isLoading && (
-        <p className="text-center text-muted-foreground">Ładowanie raportów...</p>
-      )}
       <MonthSwitcher
         year={year}
         month={month}
@@ -53,12 +52,39 @@ export default function ReportsPage() {
           setMonth(m);
         }}
       />
-      {report && <ReportsCharts report={report} />}
-      {!isLoading && report && report.byCategory.length === 0 && (
-        <p className="text-center text-sm text-muted-foreground">
-          Brak wydatków i przydziałów w tym miesiącu.
-        </p>
-      )}
+
+      {isPending && !report ? (
+        <div className="space-y-4" role="status" aria-busy="true">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="h-28 animate-pulse rounded-xl border bg-card" />
+            ))}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="h-72 animate-pulse rounded-xl border bg-card" />
+            <div className="h-72 animate-pulse rounded-xl border bg-card" />
+          </div>
+          <p className="text-center text-sm text-muted-foreground">Ładowanie raportów…</p>
+        </div>
+      ) : null}
+
+      {isError && !report ? (
+        <Card>
+          <CardContent className="py-8 text-center text-sm">
+            <p className="font-medium">Nie udało się wczytać raportu</p>
+            <p className="mt-1 text-muted-foreground">{error instanceof Error ? error.message : "Spróbuj ponownie."}</p>
+            <Button className="mt-4" size="sm" variant="outline" disabled={isFetching} onClick={() => refetch()}>
+              {isFetching ? "Wczytywanie…" : "Spróbuj ponownie"}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {report ? (
+        <div className={cn("transition-opacity", isFetching && "opacity-70")}>
+          <ReportsCharts report={report} />
+        </div>
+      ) : null}
     </div>
   );
 }

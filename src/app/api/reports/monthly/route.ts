@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthContext, ensureMonthAllocations } from "@/lib/api-helpers";
-import { contributionToSpending, expandCategorySplits, isOnBudgetCashTx } from "@/lib/budget";
+import { contributionToSpending, expandCategorySplits, isIncomeToReadyToAssign, isOnBudgetCashTx } from "@/lib/budget";
+import { daysInMonth, money } from "@/lib/money";
+import { todayIso } from "@/lib/format";
 import type { BudgetCategory } from "@/lib/types";
 import { isMissingRelationError, isSchemaLagError } from "@/lib/schema";
 import type { Account, LedgerTransaction, MonthlyReport } from "@/lib/types";
@@ -106,6 +108,27 @@ export async function GET(request: Request) {
     memberMap.set(uid, current);
   }
 
+  const allMonthRows = ((txRows ?? []) as ReportTx[]);
+  const income = money(
+    allMonthRows
+      .filter((t) => isIncomeToReadyToAssign(t, accounts, categories))
+      .reduce((sum, t) => sum + Number(t.amount), 0)
+  );
+  const dayCount = daysInMonth(year, month);
+  const dailySpent = new Array<number>(dayCount).fill(0);
+  for (const t of ledger) {
+    const day = Number(String(t.date).slice(8, 10));
+    if (!Number.isInteger(day) || day < 1 || day > dayCount) continue;
+    dailySpent[day - 1] += contributionToSpending(t, accounts, categories);
+  }
+  let cumulative = 0;
+  const daily = dailySpent.map((spent, index) => {
+    cumulative = money(cumulative + spent);
+    return { day: index + 1, spent: money(spent), cumulative };
+  });
+  const todayStr = todayIso();
+  const todayDay = todayStr.slice(0, 7) === `${year}-${String(month).padStart(2, "0")}` ? Number(todayStr.slice(8, 10)) : 0;
+
   const monthlyTrend: MonthlyReport["monthlyTrend"] = [];
   for (let i = 5; i >= 0; i--) {
     let m = month - i;
@@ -152,6 +175,11 @@ export async function GET(request: Request) {
       spent: monthRows
         .filter((t) => isOnBudgetCashTx(t, accounts))
         .reduce((s, t) => s + contributionToSpending(t, accounts, categories), 0),
+      income: money(
+        monthRows
+          .filter((t) => isIncomeToReadyToAssign(t, accounts, categories))
+          .reduce((s, t) => s + Number(t.amount), 0)
+      ),
     });
   }
 
@@ -161,6 +189,10 @@ export async function GET(request: Request) {
     byCategory: byCategory.filter((c) => Math.abs(c.spent) > 0.004 || c.allocated > 0),
     byMember: Array.from(memberMap.values()),
     monthlyTrend,
+    income,
+    daily,
+    daysInMonth: dayCount,
+    today: todayDay,
   };
 
   return NextResponse.json(report);

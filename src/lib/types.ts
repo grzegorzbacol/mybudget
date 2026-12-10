@@ -421,5 +421,13 @@ export interface MonthlyReport {
     month: number;
     allocated: number;
     spent: number;
+    income?: number;
   }>;
+  /** Przychody w miesiącu (wpływy na konta w budżecie). */
+  income?: number;
+  /** Wydatki dzień po dniu i narastająco — do wykresu tempa. */
+  daily?: Array<{ day: number; spent: number; cumulative: number }>;
+  /** Liczba dni w miesiącu i który dzień jest dziś (0 = miesiąc w przyszłości / przeszłości). */
+  daysInMonth?: number;
+  today?: number;
 }

@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Plus, CalendarClock } from "lucide-react";
+import { Plus, CalendarClock, Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -20,6 +20,8 @@ import { LidlAutoSync } from "@/components/transactions/LidlAutoSync";
 import { ReceiptScanner } from "@/components/ReceiptScanner";
 import { PlanForm } from "@/components/plan/PlanForm";
 import { MonthSwitcher } from "@/components/MonthSwitcher";
+import { PageHeader } from "@/components/PageHeader";
+import { Explainer } from "@/components/Explainer";
 import { getCurrentYearMonth } from "@/lib/format";
 import { ALL_ACCOUNTS_FILTER, readAccountFilter, readLedgerPeriod } from "@/lib/transaction-list";
 import { useFamily } from "@/hooks/use-family";
@@ -82,50 +84,62 @@ function TransactionsView() {
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <LidlAutoSync />
       <BankAutoSync />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">Transakcje</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={accountId ?? ALL_ACCOUNTS_FILTER}
-            onValueChange={(value) => setAccountId(readAccountFilter(value))}
-          >
-            <SelectTrigger className="w-[200px]" aria-label="Konto">
-              <SelectValue placeholder="Wszystkie konta" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_ACCOUNTS_FILTER}>Wszystkie konta</SelectItem>
-              {accounts?.map((account) => (
-                <SelectItem key={account.id} value={account.id}>
-                  {account.type === "cash" ? "💵 " : "🏦 "}
-                  {account.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <CsvImport defaultAccountId={accountId} />
-          <Button variant="outline" onClick={() => setScannerOpen(true)}>
-            Skanuj paragon
-          </Button>
-          <Button variant="outline" onClick={() => setPlanOpen(true)}>
-            <CalendarClock className="mr-2 h-4 w-4" />
-            Zaplanuj
-          </Button>
-          <Button onClick={() => setFormOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            Dodaj
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Operacje"
+        title="Transakcje"
+        description="Rejestr wydatków, przychodów i transferów. Wybierz konto, żeby zobaczyć tylko jego ruchy."
+        actions={
+          <>
+            <Select
+              value={accountId ?? ALL_ACCOUNTS_FILTER}
+              onValueChange={(value) => setAccountId(readAccountFilter(value))}
+            >
+              <SelectTrigger className="w-[200px]" aria-label="Konto">
+                <SelectValue placeholder="Wszystkie konta" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_ACCOUNTS_FILTER}>Wszystkie konta</SelectItem>
+                {accounts?.map((account) => (
+                  <SelectItem key={account.id} value={account.id}>
+                    {account.type === "cash" ? "💵 " : "🏦 "}
+                    {account.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <CsvImport defaultAccountId={accountId} />
+            <Button variant="outline" onClick={() => setScannerOpen(true)}>
+              <Camera className="h-4 w-4" />
+              Skanuj paragon
+            </Button>
+            <Button variant="outline" onClick={() => setPlanOpen(true)}>
+              <CalendarClock className="h-4 w-4" />
+              Zaplanuj
+            </Button>
+            <Button onClick={() => setFormOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Dodaj
+            </Button>
+          </>
+        }
+      />
 
-      <p className="text-sm text-muted-foreground">
-        Wybierz konto, żeby zobaczyć jego rejestr: wydatek schodzi, przychód wchodzi, a transfer ubywa na
-        jednym koncie i przybywa na drugim. <strong>Zaplanuj</strong> przyszłą wypłatę albo rachunek — nie
-        rusza salda, dopóki go nie wprowadzisz. Bez filtra konta transfer widać raz (kierunek A → B). Import:
-        CSV mBank (Zestawienie operacji — tam jest nazwa sklepu), PKO, ING albo OFX.
-      </p>
+      <Explainer title="Jak czytać rejestr?">
+        <p>
+          <strong>Wydatek</strong> schodzi z konta i z koperty, <strong>przychód</strong> wchodzi na konto i do „Do
+          rozdzielenia”, a <strong>transfer</strong> ubywa na jednym koncie i przybywa na drugim — bez filtra konta widać go
+          raz (kierunek A → B).
+        </p>
+        <p>
+          <strong>Zaplanuj</strong> przyszłą wypłatę albo rachunek: nie rusza salda, dopóki go nie wprowadzisz.
+        </p>
+        <p>
+          <strong>Import:</strong> CSV mBank (Zestawienie operacji — tam jest nazwa sklepu), PKO, ING albo OFX.
+        </p>
+      </Explainer>
 
       <GenericPayeeBanner />
 

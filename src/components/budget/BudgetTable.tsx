@@ -1,19 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import Link from "next/link";
+import { ArrowDownRight, ChevronDown, ChevronLeft, ChevronRight, Copy, Landmark, PiggyBank, Plus, TrendingUp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CategoryEmojiPicker } from "@/components/envelopes/CategoryEmojiPicker";
 import { CategoryIcon } from "@/components/envelopes/CategoryIcon";
 import { EnvelopeGroupPicker } from "@/components/envelopes/EnvelopeGroupPicker";
+import { StatCard } from "@/components/StatCard";
+import { HelpTip } from "@/components/HelpTip";
+import { Explainer } from "@/components/Explainer";
+import { RealizationBar } from "@/components/charts/RealizationBar";
+import { percentOf } from "@/components/charts/chart-theme";
 import { useAllocateMany, useBudget } from "@/hooks/use-budget";
 import { formatCurrency, formatTransactionCount, getMonthLabel } from "@/lib/format";
 import {
@@ -38,6 +40,11 @@ interface BudgetTableProps {
   year: number;
   month: number;
   onMonthChange: (year: number, month: number) => void;
+}
+
+/** Wydatki w kopercie są ujemne; do paska realizacji potrzebna jest kwota dodatnia. */
+function spentOf(activity: number): number {
+  return Math.max(0, -Number(activity) || 0);
 }
 
 export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
@@ -93,7 +100,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
 
   if (!monthMatches && isError) {
     return (
-      <div className="rounded-lg border border-warning/40 bg-background p-6 text-center">
+      <div className="rounded-xl border border-warning/40 bg-card p-6 text-center">
         <p className="font-medium">Nie udało się wczytać budżetu</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {error instanceof Error ? error.message : "Sprawdź połączenie i spróbuj ponownie."}
@@ -107,12 +114,10 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
 
   const groups = Array.isArray(data?.groups) ? data.groups : [];
   const allRows = envelopeRowsFromBudget(data);
-  const previousRows = envelopeRowsFromBudget(
-    previousData?.year === previousYear && previousData?.month === previousMonth ? previousData : undefined
-  );
-  const previousActivityByCategory = new Map(
-    previousRows.map((row) => [row.category.id, Math.abs(Number(row.activity) || 0)])
-  );
+  const previousMatches = previousData?.year === previousYear && previousData?.month === previousMonth;
+  const previousRows = envelopeRowsFromBudget(previousMatches ? previousData : undefined);
+  const previousActivityByCategory = new Map(previousRows.map((row) => [row.category.id, spentOf(row.activity)]));
+  const previousAssignedByCategory = new Map(previousRows.map((row) => [row.category.id, Number(row.assigned) || 0]));
   const groupOptions = uniqueGroupNames([
     ...groups.map((group) => ({ group_name: group.groupName })),
     ...allRows.map((row) => row.category),
@@ -125,306 +130,389 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
     readyToAssign,
     assignedThisMonth: data?.totalAllocated ?? 0,
   });
-  const accountsBudgetCheck =
-    data && data.onBudgetCash != null ? checkBudgetMonthAccounts(data) : null;
+  const accountsBudgetCheck = data && data.onBudgetCash != null ? checkBudgetMonthAccounts(data) : null;
   const gapPlan = planFillEnvelopeGaps(allRows, readyToAssign);
   const gapTotal = gapPlan.reduce((sum, row) => sum + row.add, 0);
-  const selectedRow = selected
-    ? allRows.find((row) => row.category.id === selected.category.id) ?? selected
-    : null;
+  const selectedRow = selected ? allRows.find((row) => row.category.id === selected.category.id) ?? selected : null;
+
+  const totalAllocated = Number(data?.totalAllocated) || 0;
+  const totalSpent = spentOf(data?.totalActivity ?? 0);
+  const difference = totalAllocated - totalSpent;
+  const realization = totalAllocated > 0 ? percentOf(totalSpent, totalAllocated) : NaN;
+
+  const copyPlan = allRows
+    .filter((row) => (previousAssignedByCategory.get(row.category.id) ?? 0) > 0)
+    .map((row) => ({ category_id: row.category.id, year, month, allocated: previousAssignedByCategory.get(row.category.id) ?? 0 }));
+  const copyTotal = copyPlan.reduce((sum, row) => sum + row.allocated, 0);
+  const planEmpty = totalAllocated === 0;
+
+  const uncategorized = data?.uncategorizedCount ?? 0;
+  const unfundedCards = (data?.creditCards ?? []).filter((card) => card.unfunded > 0.004);
+  const hasAlerts =
+    Boolean(rtaWarning) ||
+    (accountsBudgetCheck && !accountsBudgetCheck.matches && !isFetching) ||
+    unfundedCards.length > 0 ||
+    uncategorized > 0 ||
+    isError;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <Button variant="ghost" size="icon" onClick={() => goMonth(-1)} aria-label="Poprzedni miesiąc">
-          <ChevronLeft className="h-5 w-5" />
-        </Button>
-        <h2 className="text-lg font-semibold capitalize">
-          {getMonthLabel(year, month)}
-          {isFetching && data ? (
-            <span className="ml-2 text-xs font-normal text-muted-foreground">odświeżanie…</span>
+    <div className="space-y-5">
+      {/* Pasek miesiąca */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-full border bg-card shadow-card">
+          <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full" onClick={() => goMonth(-1)} aria-label="Poprzedni miesiąc">
+            <ChevronLeft className="h-5 w-5" />
+          </Button>
+          <h2 className="min-w-[11rem] text-center text-base font-semibold capitalize">
+            {getMonthLabel(year, month)}
+            {isFetching && data ? <span className="ml-2 text-xs font-normal normal-case text-muted-foreground">odświeżanie…</span> : null}
+          </h2>
+          <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full" onClick={() => goMonth(1)} aria-label="Następny miesiąc">
+            <ChevronRight className="h-5 w-5" />
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="default">Plan vs wykonanie</Badge>
+          {copyPlan.length > 0 && planEmpty ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={allocateMany.isPending}
+              onClick={() => allocateMany.mutate(copyPlan)}
+              title={`Przydziel tyle samo, co w ${getMonthLabel(previousYear, previousMonth)} (${formatCurrency(copyTotal)})`}
+            >
+              <Copy className="h-4 w-4" />
+              Kopiuj plan z poprzedniego miesiąca
+            </Button>
           ) : null}
-        </h2>
-        <Button variant="ghost" size="icon" onClick={() => goMonth(1)} aria-label="Następny miesiąc">
-          <ChevronRight className="h-5 w-5" />
-        </Button>
+        </div>
       </div>
 
-      <div
-        className={cn(
-          "sticky top-14 z-20 rounded-lg border p-4 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/90",
-          rtaPositive ? "border-success/30 bg-success/10" : "border-destructive/30 bg-destructive/10"
-        )}
-      >
-        <p className="text-sm text-muted-foreground">Do rozdzielenia</p>
-        <p className={cn("text-2xl font-bold", !rtaPositive && "text-destructive")}>
-          {formatCurrency(readyToAssign)}
-        </p>
-        <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <div>
-            <p className="text-muted-foreground">Przychody w miesiącu</p>
-            <p className="font-medium">{formatCurrency(data?.incomeThisMonth ?? 0)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Przydzielone</p>
-            <p className="font-medium">{formatCurrency(data?.totalAllocated ?? 0)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Wydano: {getMonthLabel(previousYear, previousMonth)}</p>
-            <p className="font-medium">
-              {formatCurrency(Math.abs(previousData?.totalActivity ?? 0))}
-            </p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Saldo kont w budżecie</p>
-            <p className="font-medium">{formatCurrency(data?.onBudgetBalance ?? 0)}</p>
-          </div>
-        </div>
-        {(Number(data?.plannedIncome) > 0 || Number(data?.plannedExpense) > 0) && (
-          <div className="mt-3 rounded-md border bg-background/80 px-3 py-2 text-sm">
-            <p className="font-medium">Plan miesiąca (jeszcze nie w rejestrze)</p>
-            <p className="text-muted-foreground">
-              Przychody {formatCurrency(data?.plannedIncome ?? 0)}
-              {" · "}
-              wydatki {formatCurrency(data?.plannedExpense ?? 0)}
-            </p>
-          </div>
-        )}
-        {isError && (
-          <div className="mt-3 rounded-md border border-warning/40 bg-background p-3 text-sm">
-            <p className="font-medium">Nie udało się wczytać kopert</p>
-            <p className="mt-1 text-muted-foreground">
-              {error instanceof Error ? error.message : "Sprawdź połączenie i spróbuj ponownie."}
-            </p>
-            <Button className="mt-2" size="sm" variant="outline" disabled={isFetching} onClick={() => refetch()}>
-              {isFetching ? "Wczytywanie…" : "Spróbuj ponownie"}
-            </Button>
-          </div>
-        )}
-        {rtaWarning && (
-          <p className="mt-3 text-sm text-destructive">{rtaWarning}</p>
-        )}
-        {accountsBudgetCheck && !accountsBudgetCheck.matches && !isFetching && (
-          <AccountsBudgetCheckBanner check={accountsBudgetCheck} compact />
-        )}
-        {rtaPositive && readyToAssign > 0 && (
-          <p className="mt-3 text-sm text-muted-foreground">
-            Nadaj każdej złotówce zadanie — przydziel przychód do kopert.
-          </p>
-        )}
-        {(data?.creditCards ?? [])
-          .filter((card) => card.unfunded > 0.004)
-          .map((card) => (
-            <div
-              key={card.accountId}
-              className="mt-3 rounded-md border border-warning/40 bg-background px-3 py-2 text-sm text-warning"
+      {/* KPI miesiąca */}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Do rozdzielenia"
+          value={formatCurrency(readyToAssign)}
+          valueClassName={cn(!rtaPositive && "text-destructive")}
+          tone={rtaPositive ? (readyToAssign > 0.004 ? "primary" : "positive") : "negative"}
+          icon={Wallet}
+          helpTitle="Do rozdzielenia"
+          help="Gotówka na kontach w budżecie, której jeszcze nie przypisałeś do żadnej koperty. Cel: 0 zł — każda złotówka ma zadanie. Minus oznacza, że przydzieliłeś więcej, niż masz."
+          hint={
+            readyToAssign > 0.004
+              ? "Przydziel tę kwotę do kopert, aż zostanie 0 zł."
+              : rtaPositive
+                ? "Każda złotówka ma zadanie."
+                : "Przydzielono więcej, niż jest na kontach — zmniejsz przydziały."
+          }
+        >
+          {gapPlan.length > 0 && readyToAssign > 0 ? (
+            <Button
+              className="mt-2 w-fit"
+              size="sm"
+              variant="outline"
+              disabled={allocateMany.isPending}
+              onClick={() =>
+                allocateMany.mutate(
+                  gapPlan.map((row) => ({ category_id: row.category_id, year, month, allocated: row.allocated }))
+                )
+              }
             >
+              Zasil braki ({formatCurrency(gapTotal)})
+            </Button>
+          ) : null}
+        </StatCard>
+        <StatCard
+          label="Przychody w miesiącu"
+          value={formatCurrency(data?.incomeThisMonth ?? 0)}
+          tone="positive"
+          icon={TrendingUp}
+          hint={
+            Number(data?.plannedIncome) > 0
+              ? `Plan: jeszcze ${formatCurrency(data?.plannedIncome ?? 0)} zaplanowanych wpływów.`
+              : "Wpływy na konta w budżecie."
+          }
+        />
+        <StatCard
+          label="Wydano w miesiącu"
+          value={formatCurrency(totalSpent)}
+          tone="negative"
+          icon={ArrowDownRight}
+          hint={
+            previousMatches
+              ? `W ${getMonthLabel(previousYear, previousMonth)}: ${formatCurrency(spentOf(previousData?.totalActivity ?? 0))}.`
+              : "Suma wydatków z kopert."
+          }
+        >
+          {Number(data?.plannedExpense) > 0 ? (
+            <p className="text-xs text-muted-foreground">Plan: jeszcze {formatCurrency(data?.plannedExpense ?? 0)} rachunków do wprowadzenia.</p>
+          ) : null}
+        </StatCard>
+        <StatCard
+          label="Saldo kont w budżecie"
+          value={formatCurrency(data?.onBudgetBalance ?? 0)}
+          tone="info"
+          icon={Landmark}
+          help="Suma sald kont oznaczonych „w budżecie” (konto, gotówka, oszczędności). Powinna równać się Do rozdzielenia + dostępne w kopertach."
+          hint={
+            accountsBudgetCheck?.matches
+              ? "Zgadza się z kopertami."
+              : accountsBudgetCheck
+                ? "Nie zgadza się z kopertami — szczegóły poniżej."
+                : "Konta w budżecie."
+          }
+        />
+      </div>
+
+      {/* Alerty */}
+      {hasAlerts ? (
+        <div className="space-y-2">
+          {isError && (
+            <div className="rounded-lg border border-warning/40 bg-card p-3 text-sm">
+              <p className="font-medium">Nie udało się odświeżyć kopert</p>
+              <p className="mt-1 text-muted-foreground">
+                {error instanceof Error ? error.message : "Sprawdź połączenie i spróbuj ponownie."}
+              </p>
+              <Button className="mt-2" size="sm" variant="outline" disabled={isFetching} onClick={() => refetch()}>
+                {isFetching ? "Wczytywanie…" : "Spróbuj ponownie"}
+              </Button>
+            </div>
+          )}
+          {rtaWarning && <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{rtaWarning}</p>}
+          {accountsBudgetCheck && !accountsBudgetCheck.matches && !isFetching && <AccountsBudgetCheckBanner check={accountsBudgetCheck} />}
+          {unfundedCards.map((card) => (
+            <div key={card.accountId} className="rounded-lg border border-warning/40 bg-card px-3 py-2 text-sm text-warning">
               <p>{creditCardFundingBanner(card)}</p>
               {card.overspent > 0.004 && <p className="mt-1">{creditCardOverspendNote(card)}</p>}
               {card.categoryId && (
-                <button
-                  type="button"
-                  className="mt-2 font-medium underline"
-                  onClick={() => revealPaymentCategory(card.categoryId)}
-                >
+                <button type="button" className="mt-2 font-medium underline" onClick={() => revealPaymentCategory(card.categoryId)}>
                   Przejdź do kategorii „Płatność: {card.accountName}”
                 </button>
               )}
             </div>
           ))}
-        {(data?.uncategorizedCount ?? 0) > 0 && (
-          <a
-            href={uncategorizedQueueHref(year, month)}
-            className="mt-3 block rounded-md border border-warning/40 bg-background px-3 py-2 text-sm text-warning"
-          >
-            {formatTransactionCount(data?.uncategorizedCount ?? 0)} bez kategorii — przypisz koperty.
-          </a>
-        )}
-        {gapPlan.length > 0 && readyToAssign > 0 && (
-          <Button
-            className="mt-3"
-            size="sm"
-            variant="outline"
-            disabled={allocateMany.isPending}
-            onClick={() =>
-              allocateMany.mutate(
-                gapPlan.map((row) => ({
-                  category_id: row.category_id,
-                  year,
-                  month,
-                  allocated: row.allocated,
-                }))
-              )
-            }
-          >
-            Zasil braki ({formatCurrency(gapTotal)})
-          </Button>
-        )}
-        {data && data.onBudgetBalance === 0 && data.incomeThisMonth === 0 && (
-          <div className="mt-3 rounded-md border bg-background p-3 text-sm">
-            <p className="font-medium">Pierwsza sesja</p>
-            <ol className="mt-1 list-decimal space-y-1 pl-4 text-muted-foreground">
-              <li>
-                Otwórz <a className="underline" href="/setup">kreator startu</a> i wpisz saldo każdego konta (albo wczytaj dane przykładowe).
-              </li>
-              <li>Kwota trafia do <strong>Do rozdzielenia</strong> — przydziel ją do kopert, aż zostanie 0 zł.</li>
-              <li>
-                Dodaj <a className="underline" href="/transactions">wydatek</a> z kategorią. <strong>Dostępne</strong> w kopercie spadnie.
-              </li>
-            </ol>
-          </div>
-        )}
-      </div>
-
-      <div className="overflow-hidden rounded-lg border">
-        <div className="hidden grid-cols-12 gap-2 border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground md:grid">
-          <div className="col-span-3">Kategoria</div>
-          <div className="col-span-2 text-right">Przydzielone</div>
-          <div className="col-span-2 text-right">Poprz. miesiąc</div>
-          <div className="col-span-2 text-right" title="Suma wydatków w tym miesiącu, nie zaległości z koperty">
-            Aktywność
-          </div>
-          <div className="col-span-3 text-right">Dostępne</div>
+          {uncategorized > 0 && (
+            <Link
+              href={uncategorizedQueueHref(year, month)}
+              className="block rounded-lg border border-warning/40 bg-card px-3 py-2 text-sm text-warning hover:bg-warning/5"
+            >
+              {formatTransactionCount(uncategorized)} bez kategorii — przypisz koperty, żeby wydatki trafiły do planu.
+            </Link>
+          )}
         </div>
+      ) : null}
 
-        {groups.map((group) => (
-          <div key={group.groupName}>
-            <div className="grid grid-cols-12 items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm font-semibold">
-              <button
-                type="button"
-                className="col-span-12 flex items-center gap-2 text-left md:col-span-3"
-                onClick={() => {
-                  const next = new Set(collapsed);
-                  if (next.has(group.groupName)) next.delete(group.groupName);
-                  else next.add(group.groupName);
-                  setCollapsed(next);
-                }}
-              >
-                <ChevronDown
-                  className={cn("h-4 w-4 shrink-0 transition-transform", collapsed.has(group.groupName) && "-rotate-90")}
-                />
-                {group.groupName}
-              </button>
-              <div className="col-span-4 hidden text-right tabular-nums md:col-span-2 md:block">
-                {formatCurrency(group.assigned)}
-              </div>
-              <div className="col-span-4 hidden text-right tabular-nums md:col-span-2 md:block">
-                {formatCurrency(
-                  Math.abs(
-                    previousData?.groups.find((previousGroup) => previousGroup.groupName === group.groupName)?.activity ?? 0
-                  )
-                )}
-              </div>
-              <div className="col-span-4 hidden text-right tabular-nums md:col-span-2 md:block">
-                {formatCurrency(group.activity)}
-              </div>
-              <div className="col-span-4 hidden text-right tabular-nums md:col-span-3 md:block">
-                {formatCurrency(group.available)}
-              </div>
-            </div>
-
-            {!collapsed.has(group.groupName) && (group.categories ?? []).map((row) => {
-              if (!row?.category?.id) return null;
-              const overBudget = row.available < 0;
-              const unfunded = row.upcoming > 0 && row.available + 0.0001 < row.upcoming;
-
-              return (
-                <div
-                  key={row.category.id}
-                  id={`budget-category-${row.category.id}`}
-                  className="grid grid-cols-12 items-center gap-2 border-b px-4 py-3 hover:bg-muted/30"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelected(row)}
-                    className="col-span-12 text-left md:col-span-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <CategoryIcon icon={row.category.icon} size="sm" />
-                      <span className="font-medium">{row.category.name}</span>
-                    </div>
-                    {(row.leftover !== 0 || unfunded) && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {row.leftover !== 0 && `Z zaległości: ${formatCurrency(row.leftover)}`}
-                        {row.leftover !== 0 && unfunded && " · "}
-                        {unfunded && `Plan: ${formatCurrency(row.upcoming)}`}
-                      </p>
-                    )}
-                    {(() => {
-                      const card = (data?.creditCards ?? []).find((status) => status.categoryId === row.category.id);
-                      if (!card) return null;
-                      return (
-                        <p className="mt-0.5 text-xs text-muted-foreground">{creditCardRowStatus(card)}</p>
-                      );
-                    })()}
-                  </button>
-
-                  <div className="col-span-3 md:col-span-2">
-                    <p className="mb-1 text-xs text-muted-foreground md:hidden">Przydzielone</p>
-                    <AssignedInput
-                      categoryId={row.category.id}
-                      year={year}
-                      month={month}
-                      value={row.assigned}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(row)}
-                    className="col-span-3 text-right text-sm md:col-span-2"
-                  >
-                    <p className="mb-1 text-xs text-muted-foreground md:hidden">Poprz. miesiąc</p>
-                    <Money amount={previousActivityByCategory.get(row.category.id) ?? 0} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(row)}
-                    className="col-span-3 text-right text-sm md:col-span-2"
-                  >
-                    <p className="mb-1 text-xs text-muted-foreground md:hidden">Aktywność (ten miesiąc)</p>
-                    <Money amount={row.activity} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(row)}
-                    className="col-span-3 text-right md:col-span-3"
-                  >
-                    <p className="mb-1 text-xs text-muted-foreground md:hidden">Dostępne</p>
-                    <p
-                      className={cn(
-                        "font-semibold",
-                        overBudget
-                          ? "text-destructive"
-                          : row.available > 0
-                            ? "text-success"
-                            : "text-muted-foreground"
-                      )}
-                    >
-                      {formatCurrency(row.available)}
-                    </p>
-                    {unfunded && (
-                      <p className="text-xs text-warning">Brakuje {formatCurrency(row.upcoming - row.available)}</p>
-                    )}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-
-      {groups.length === 0 && (
-        <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {isError
-            ? "Koperty pojawią się tutaj po ponownym wczytaniu budżetu."
-            : "Brak kopert. Dodaj pierwszą kategorię, żeby zacząć przydzielać pieniądze."}
-        </div>
+      {data && data.onBudgetBalance === 0 && data.incomeThisMonth === 0 && (
+        <Explainer title="Pierwsza sesja — od czego zacząć?" defaultOpen>
+          <ol className="list-decimal space-y-1 pl-4">
+            <li>
+              Otwórz{" "}
+              <Link className="text-primary underline" href="/setup">
+                kreator startu
+              </Link>{" "}
+              i wpisz saldo każdego konta (albo wczytaj dane przykładowe).
+            </li>
+            <li>
+              Kwota trafia do <strong>Do rozdzielenia</strong> — przydziel ją do kopert, aż zostanie 0 zł.
+            </li>
+            <li>
+              Dodaj{" "}
+              <Link className="text-primary underline" href="/transactions">
+                wydatek
+              </Link>{" "}
+              z kategorią. <strong>Dostępne</strong> w kopercie spadnie.
+            </li>
+          </ol>
+        </Explainer>
       )}
 
-      <Button variant="outline" className="w-full" onClick={() => setAddOpen(true)}>
-        <Plus className="mr-2 h-4 w-4" />
-        Dodaj kopertę
-      </Button>
+      {/* Plan miesiąca: podsumowanie */}
+      <div className="overflow-hidden rounded-xl border bg-card shadow-card">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-4 sm:px-5">
+          <div>
+            <h3 className="text-base font-semibold">Plan budżetu — {getMonthLabel(year, month)}</h3>
+            <p className="text-xs text-muted-foreground">Plan to kwoty przydzielone do kopert; wykonanie to wydatki, które z nich zeszły.</p>
+          </div>
+          <div className="grid grid-cols-3 gap-4 text-right">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Plan łącznie</p>
+              <p className="tnum text-base font-bold">{formatCurrency(totalAllocated)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Wykonanie</p>
+              <p className="tnum text-base font-bold">{formatCurrency(totalSpent)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Różnica</p>
+              <p className={cn("tnum text-base font-bold", difference < 0 ? "text-destructive" : "text-success")}>{formatCurrency(difference)}</p>
+            </div>
+          </div>
+        </div>
+        {totalAllocated > 0 ? (
+          <div className="border-b px-4 py-3 sm:px-5">
+            <RealizationBar percent={realization} />
+          </div>
+        ) : null}
+
+        {/* Nagłówek tabeli */}
+        <div className="hidden grid-cols-12 gap-3 border-b bg-muted/50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:grid md:px-5">
+          <div className="col-span-4">Koperta</div>
+          <div className="col-span-2 flex items-center justify-end gap-1 text-right">
+            Plan
+            <HelpTip title="Plan (przydzielone)">Ile pieniędzy przypisałeś do koperty w tym miesiącu. Kliknij kwotę, żeby zmienić.</HelpTip>
+          </div>
+          <div className="col-span-2 flex items-center justify-end gap-1 text-right">
+            Wykonanie
+            <HelpTip title="Wykonanie (wydatki)">Suma wydatków zapisanych w tej kopercie w tym miesiącu. Zwroty ją zmniejszają.</HelpTip>
+          </div>
+          <div className="col-span-2 flex items-center justify-end gap-1 text-right">
+            Dostępne
+            <HelpTip title="Dostępne">Ile jeszcze możesz wydać: zaległość z poprzedniego miesiąca + plan − wykonanie ± przeniesienia. Czerwone = koperta na minusie.</HelpTip>
+          </div>
+          <div className="col-span-2 text-right">Realizacja</div>
+        </div>
+
+        {groups.map((group) => {
+          const groupSpent = spentOf(group.activity);
+          const groupPct = group.assigned > 0 ? percentOf(groupSpent, group.assigned) : NaN;
+          const isCollapsed = collapsed.has(group.groupName);
+          return (
+            <div key={group.groupName}>
+              <div className="grid grid-cols-12 items-center gap-3 border-b bg-muted/30 px-4 py-2.5 text-sm font-semibold md:px-5">
+                <button
+                  type="button"
+                  className="col-span-8 flex items-center gap-2 text-left md:col-span-4"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => {
+                    const next = new Set(collapsed);
+                    if (next.has(group.groupName)) next.delete(group.groupName);
+                    else next.add(group.groupName);
+                    setCollapsed(next);
+                  }}
+                >
+                  <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", isCollapsed && "-rotate-90")} />
+                  <span className="truncate">{group.groupName}</span>
+                  <span className="text-xs font-normal text-muted-foreground">({group.categories?.length ?? 0})</span>
+                </button>
+                <div className="col-span-4 text-right tnum md:hidden">
+                  <span className={cn(group.available < 0 ? "text-destructive" : "text-muted-foreground")}>{formatCurrency(group.available)}</span>
+                </div>
+                <div className="col-span-2 hidden text-right tnum md:block">{formatCurrency(group.assigned)}</div>
+                <div className="col-span-2 hidden text-right tnum md:block">{formatCurrency(groupSpent)}</div>
+                <div className={cn("col-span-2 hidden text-right tnum md:block", group.available < 0 && "text-destructive")}>
+                  {formatCurrency(group.available)}
+                </div>
+                <div className="col-span-2 hidden md:block">
+                  {Number.isFinite(groupPct) ? <RealizationBar percent={groupPct} size="sm" /> : <span className="block text-right text-xs font-normal text-muted-foreground">—</span>}
+                </div>
+              </div>
+
+              {!isCollapsed &&
+                (group.categories ?? []).map((row) => {
+                  if (!row?.category?.id) return null;
+                  const overBudget = row.available < 0;
+                  const unfunded = row.upcoming > 0 && row.available + 0.0001 < row.upcoming;
+                  const spent = spentOf(row.activity);
+                  const pct = row.assigned > 0 ? percentOf(spent, row.assigned) : spent > 0 ? Infinity : NaN;
+                  const previousSpent = previousActivityByCategory.get(row.category.id) ?? 0;
+                  const card = (data?.creditCards ?? []).find((status) => status.categoryId === row.category.id);
+                  return (
+                    <div
+                      key={row.category.id}
+                      id={`budget-category-${row.category.id}`}
+                      className="grid grid-cols-12 items-center gap-x-3 gap-y-2 border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/30 md:px-5"
+                    >
+                      <button type="button" onClick={() => setSelected(row)} className="col-span-8 min-w-0 text-left md:col-span-4">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-base">
+                            <CategoryIcon icon={row.category.icon} size="sm" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium leading-5">{row.category.name}</span>
+                            <span className="block truncate text-[11px] text-muted-foreground">
+                              {row.leftover !== 0 ? `z poprz. mies.: ${formatCurrency(row.leftover)}` : previousSpent > 0 ? `poprz. mies. wydano ${formatCurrency(previousSpent)}` : "bez zaległości"}
+                              {unfunded ? ` · plan ${formatCurrency(row.upcoming)}` : ""}
+                            </span>
+                            {card ? <span className="block text-[11px] text-muted-foreground">{creditCardRowStatus(card)}</span> : null}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button type="button" onClick={() => setSelected(row)} className="col-span-4 text-right md:hidden">
+                        <p className="mb-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">Dostępne</p>
+                        <p className={cn("tnum font-semibold", overBudget ? "text-destructive" : row.available > 0 ? "text-success" : "text-muted-foreground")}>
+                          {formatCurrency(row.available)}
+                        </p>
+                      </button>
+
+                      <div className="col-span-6 md:col-span-2">
+                        <p className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground md:hidden">Plan</p>
+                        <AssignedInput categoryId={row.category.id} year={year} month={month} value={row.assigned} />
+                      </div>
+                      <button type="button" onClick={() => setSelected(row)} className="col-span-6 text-right text-sm md:col-span-2">
+                        <p className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground md:hidden">Wykonanie</p>
+                        <Money amount={spent} className="font-medium" />
+                        {row.activity > 0.004 ? <span className="block text-[10px] text-success">zwrot {formatCurrency(row.activity)}</span> : null}
+                      </button>
+                      <button type="button" onClick={() => setSelected(row)} className="col-span-2 hidden text-right md:block">
+                        <p className={cn("tnum font-semibold", overBudget ? "text-destructive" : row.available > 0 ? "text-success" : "text-muted-foreground")}>
+                          {formatCurrency(row.available)}
+                        </p>
+                        {unfunded && <p className="text-[11px] text-warning">Brakuje {formatCurrency(row.upcoming - row.available)}</p>}
+                      </button>
+                      <div className="col-span-12 md:col-span-2">
+                        {Number.isFinite(pct) ? (
+                          <RealizationBar percent={pct} size="sm" />
+                        ) : pct === Infinity ? (
+                          <div className="flex items-center justify-end gap-2">
+                            <Badge variant="destructive">bez planu</Badge>
+                          </div>
+                        ) : (
+                          <p className="text-right text-xs text-muted-foreground">—</p>
+                        )}
+                        {unfunded && <p className="text-[11px] text-warning md:hidden">Brakuje {formatCurrency(row.upcoming - row.available)}</p>}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          );
+        })}
+
+        {groups.length === 0 && (
+          <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+            {isError ? "Koperty pojawią się tutaj po ponownym wczytaniu budżetu." : "Brak kopert. Dodaj pierwszą kategorię, żeby zacząć przydzielać pieniądze."}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+          <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4" />
+            Dodaj kopertę
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <Link href="/categories">
+              <PiggyBank className="h-4 w-4" />
+              Zarządzaj kategoriami
+            </Link>
+          </Button>
+        </div>
+      </div>
+
+      <Explainer title="Jak czytać tę tabelę?">
+        <p>
+          <strong>Plan</strong> to kwota przydzielona do koperty w tym miesiącu (możesz ją wpisać w polu). <strong>Wykonanie</strong> to suma wydatków
+          z tej koperty. <strong>Dostępne</strong> uwzględnia jeszcze to, co zostało z poprzedniego miesiąca, i przeniesienia między kopertami.
+        </p>
+        <p>
+          <strong>Realizacja</strong> = wykonanie ÷ plan. Zielony pasek — poniżej 85 %, bursztynowy — blisko limitu, czerwony — plan przekroczony.
+          „Bez planu” oznacza wydatki w kopercie, do której nic nie przydzielono.
+        </p>
+        <p>
+          Kliknij nazwę koperty, żeby zobaczyć jej transakcje, przenieść pieniądze albo ustawić cel. „Zasil braki” dopełnia koperty, które mają zaplanowane
+          rachunki bez pokrycia.
+        </p>
+      </Explainer>
 
       {selectedRow && (
         <CategoryPanel
@@ -446,19 +534,9 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
           <div className="min-w-0 space-y-3">
             <div>
               <Label htmlFor="budget-envelope-name">Nazwa koperty</Label>
-              <Input
-                id="budget-envelope-name"
-                value={catName}
-                onChange={(e) => setCatName(e.target.value)}
-                placeholder="np. Prezent dla mamy"
-              />
+              <Input id="budget-envelope-name" value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="np. Prezent dla mamy" />
             </div>
-            <CategoryEmojiPicker
-              value={catIcon}
-              onChange={setCatIcon}
-              id="budget-envelope-icon"
-              nameHint={catName}
-            />
+            <CategoryEmojiPicker value={catIcon} onChange={setCatIcon} id="budget-envelope-icon" nameHint={catName} />
             <EnvelopeGroupPicker
               id="budget-envelope-group"
               groups={groupOptions}
@@ -477,11 +555,7 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
                 const res = await fetch("/api/categories", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                  group_name: selectedGroup,
-                  name: catName.trim(),
-                  icon: catIcon,
-                }),
+                  body: JSON.stringify({ group_name: selectedGroup, name: catName.trim(), icon: catIcon }),
                 });
                 if (!res.ok) {
                   toast.error("Nie udało się dodać koperty");
@@ -506,24 +580,21 @@ export function BudgetTable({ year, month, onMonthChange }: BudgetTableProps) {
 
 function BudgetSkeleton() {
   return (
-    <div className="space-y-4" role="status" aria-live="polite" aria-busy="true">
-      <div className="flex items-center justify-center py-2">
-        <div className="h-6 w-40 animate-pulse rounded bg-muted" />
+    <div className="space-y-5" role="status" aria-live="polite" aria-busy="true">
+      <div className="flex items-center justify-between">
+        <div className="h-9 w-64 animate-pulse rounded-full bg-muted" />
+        <div className="h-6 w-32 animate-pulse rounded-full bg-muted" />
       </div>
-      <div className="rounded-lg border p-4">
-        <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-        <div className="mt-2 h-8 w-36 animate-pulse rounded bg-muted" />
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <div className="h-10 animate-pulse rounded bg-muted" />
-          <div className="h-10 animate-pulse rounded bg-muted" />
-          <div className="hidden h-10 animate-pulse rounded bg-muted sm:block" />
-        </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="h-28 animate-pulse rounded-xl border bg-card" />
+        ))}
       </div>
-      <div className="overflow-hidden rounded-lg border">
-        {Array.from({ length: 6 }, (_, i) => (
+      <div className="overflow-hidden rounded-xl border bg-card">
+        {Array.from({ length: 7 }, (_, i) => (
           <div key={i} className="flex items-center justify-between border-b px-4 py-3 last:border-b-0">
-            <div className="h-4 w-32 animate-pulse rounded bg-muted" />
-            <div className="h-4 w-16 animate-pulse rounded bg-muted" />
+            <div className="h-4 w-40 animate-pulse rounded bg-muted" />
+            <div className="h-4 w-24 animate-pulse rounded bg-muted" />
           </div>
         ))}
       </div>

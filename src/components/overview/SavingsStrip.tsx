@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { PiggyBank } from "lucide-react";
+import { PiggyBank, ChevronRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 import { useFamily } from "@/hooks/use-family";
 import { useBudget } from "@/hooks/use-budget";
 import { createClient } from "@/lib/supabase/client";
@@ -56,21 +56,24 @@ export function SavingsStrip({ budget }: { budget?: BudgetMonthData | null }) {
   return (
     <Card className={cn(behind > 0 && "border-warning/40")}>
       <CardContent className="flex flex-wrap items-center gap-4 py-4">
-        <PiggyBank className="h-5 w-5 text-muted-foreground" />
-        <div className="min-w-[140px] flex-1">
-          <p className="text-sm font-medium">Oszczędności</p>
-          <p className="text-xs text-muted-foreground">
-            {formatCurrency(saved)} z {formatCurrency(target)} · {percent.toFixed(0)}% · ten miesiąc w kopertach celów
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
+          <PiggyBank className="h-4 w-4" />
+        </span>
+        <div className="min-w-[160px] flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold">Cele oszczędnościowe</p>
+            <Badge variant={behind > 0 ? "warning" : "success"}>{behind > 0 ? formatGoalsBehind(behind) : "na bieżąco"}</Badge>
+          </div>
+          <p className="tnum text-xs text-muted-foreground">
+            {formatCurrency(saved)} z {formatCurrency(target)} · {percent.toFixed(0)} % · stan kopert celów
           </p>
-          <Progress value={percent} className="mt-2 h-1.5" />
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.min(100, percent)}%` }} />
+          </div>
         </div>
-        {behind > 0 && (
-          <p className="text-sm text-warning">
-            {formatGoalsBehind(behind)}
-          </p>
-        )}
-        <Link href="/savings" className="text-sm text-primary hover:underline">
+        <Link href="/savings" className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">
           Cele i postęp
+          <ChevronRight className="h-4 w-4" />
         </Link>
       </CardContent>
     </Card>

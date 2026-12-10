@@ -8,16 +8,19 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { PiggyBank, Plus, Trash2 } from "lucide-react";
+import { CalendarCheck, PiggyBank, Plus, Target, Trash2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/PageHeader";
+import { StatCard } from "@/components/StatCard";
+import { Explainer } from "@/components/Explainer";
+import { AXIS_PROPS, CHART_COLORS, ChartTooltip, GRID_PROPS, RealizationBar, formatCompactPln, formatPercent } from "@/components/charts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -86,10 +89,6 @@ function savingsChartLabel(year: number, month: number): string {
     .format(new Date(year, month - 1, 1))
     .replace(".", "");
   return `${monthPart} ${String(year).slice(2)}`;
-}
-
-function compactPln(value: number): string {
-  return new Intl.NumberFormat("pl-PL", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 export default function SavingsPage() {
@@ -438,8 +437,8 @@ export default function SavingsPage() {
 
   if (goalsLoading || !familyData) {
     return (
-      <div className="space-y-4" role="status" aria-busy="true">
-        <h1 className="text-2xl font-bold">Oszczędności</h1>
+      <div className="space-y-5" role="status" aria-busy="true">
+        <PageHeader eyebrow="Majątek" title="Oszczędności" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-24 animate-pulse rounded-lg border bg-muted/40" />
@@ -452,8 +451,8 @@ export default function SavingsPage() {
 
   if (goalsError) {
     return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Oszczędności</h1>
+      <div className="space-y-5">
+        <PageHeader eyebrow="Majątek" title="Oszczędności" />
         <div className="rounded-lg border border-destructive/40 p-4 text-sm">
           Nie udało się wczytać celów oszczędnościowych.{" "}
           <button
@@ -468,66 +467,74 @@ export default function SavingsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold">Oszczędności</h1>
-          <p className="text-sm text-muted-foreground">
-            W ~5 minut: utwórz cel → wpłać z Do rozdzielenia → zobacz, czy jesteś na bieżąco.
-          </p>
-        </div>
-        <Button onClick={() => setOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Nowy cel
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Majątek"
+        title="Oszczędności"
+        description="W ~5 minut: utwórz cel → wpłać z Do rozdzielenia → zobacz, czy jesteś na bieżąco."
+        actions={
+          <Button onClick={() => setOpen(true)}>
+            <Plus className="h-4 w-4" />
+            Nowy cel
+          </Button>
+        }
+      />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Odłożone</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-bold">{formatCurrency(totalSaved)}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Postęp</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{goalPercent(totalSaved, totalTarget).toFixed(0)}%</p>
-            <p className="text-xs text-muted-foreground">z {formatCurrency(totalTarget)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">W tym miesiącu</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{formatCurrency(contributedThisMonth)}</p>
-            <p className="text-xs text-muted-foreground">
-              Stopa oszczędności {rate.toFixed(0)}% przychodu
-            </p>
-          </CardContent>
-        </Card>
-        <Card className={cn(behindCount > 0 && "border-warning/40")}>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Do rozdzielenia</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{formatCurrency(budget?.readyToAssign ?? 0)}</p>
-            {behindCount > 0 ? (
-              <p className="text-xs text-warning">{formatGoalsBehind(behindCount)} z wpłatą</p>
-            ) : (
-              <p className="text-xs text-muted-foreground">Cele na bieżąco</p>
-            )}
-          </CardContent>
-        </Card>
+      <Explainer title="Jak działają cele?">
+        <p>
+          <strong>Cel</strong> to koperta z docelową kwotą (i opcjonalnie terminem). Pieniądze odkładasz, przydzielając je
+          do tej koperty z <strong>Do rozdzielenia</strong> — saldo konta się nie zmienia, zmienia się tylko to, do czego
+          pieniądze są „przypisane”.
+        </p>
+        <p>
+          <strong>Sugerowana wpłata</strong> to kwota miesięczna potrzebna, żeby zdążyć na termin. <strong>Zaległość</strong>{" "}
+          oznacza, że w tym miesiącu wpłaciłeś mniej. <strong>Fundusz awaryjny</strong> liczy, na ile miesięcy typowych
+          wydatków wystarczy odłożona kwota.
+        </p>
+      </Explainer>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Odłożone"
+          value={formatCurrency(totalSaved)}
+          tone="primary"
+          icon={PiggyBank}
+          hint="Suma dostępnych środków w kopertach celów."
+          help="To, co dziś leży w kopertach celów (dostępne). Nie liczy kont oszczędnościowych bez celu."
+        />
+        <StatCard
+          label="Postęp"
+          value={formatPercent(goalPercent(totalSaved, totalTarget))}
+          tone="info"
+          icon={Target}
+          hint={`z ${formatCurrency(totalTarget)} łącznego celu`}
+          help="Odłożone ÷ suma docelowych kwot wszystkich celów."
+        >
+          <RealizationBar percent={goalPercent(totalSaved, totalTarget)} showBadge={false} size="sm" className="mt-1" />
+        </StatCard>
+        <StatCard
+          label="W tym miesiącu"
+          value={formatCurrency(contributedThisMonth)}
+          tone="positive"
+          icon={CalendarCheck}
+          hint={`Stopa oszczędności ${rate.toFixed(0)}% przychodu`}
+          help="Wpłaty do kopert celów w bieżącym miesiącu (przydzielone + przeniesione) i jaka to część przychodu miesiąca."
+        />
+        <StatCard
+          label="Do rozdzielenia"
+          value={formatCurrency(budget?.readyToAssign ?? 0)}
+          tone={behindCount > 0 ? "warning" : "neutral"}
+          icon={Wallet}
+          hint={behindCount > 0 ? `${formatGoalsBehind(behindCount)} z wpłatą` : "Cele na bieżąco"}
+          help="Gotówka bez zadania — stąd wpłacasz na cele. Gdy cel zalega, tu widać, czy jest z czego dopłacić."
+          valueClassName={behindCount > 0 ? "text-warning" : undefined}
+        />
       </div>
 
       {(savingsAccounts?.length ?? 0) > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Oszczędności na koniec miesiąca</CardTitle>
+            <CardTitle>Oszczędności na koniec miesiąca</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">
@@ -539,43 +546,42 @@ export default function SavingsPage() {
                 <AreaChart data={monthEndChart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="savingsMonthEndFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0d9488" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#0d9488" stopOpacity={0} />
+                      <stop offset="5%" stopColor={CHART_COLORS.income} stopOpacity={0.3} />
+                      <stop offset="95%" stopColor={CHART_COLORS.income} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="chartLabel" tick={{ fontSize: 11 }} />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    width={52}
-                    domain={[0, "auto"]}
-                    tickFormatter={(value) => compactPln(Number(value))}
-                  />
+                  <CartesianGrid {...GRID_PROPS} />
+                  <XAxis dataKey="chartLabel" {...AXIS_PROPS} />
+                  <YAxis {...AXIS_PROPS} width={56} domain={[0, "auto"]} tickFormatter={formatCompactPln} />
                   <Tooltip
-                    formatter={(value) => formatCurrency(Number(value))}
-                    labelFormatter={(_, payload) => {
-                      const point = payload?.[0]?.payload as { year?: number; month?: number; current?: boolean } | undefined;
-                      if (!point?.year || !point?.month) return "";
-                      return `${getMonthLabel(point.year, point.month)}${point.current ? " · dziś" : ""}`;
-                    }}
+                    cursor={{ stroke: CHART_COLORS.axis }}
+                    content={
+                      <ChartTooltip
+                        labelFormatter={(_, payload) => {
+                          const point = payload?.[0]?.payload as { year?: number; month?: number; current?: boolean } | undefined;
+                          if (!point?.year || !point?.month) return "";
+                          return `${getMonthLabel(point.year, point.month)}${point.current ? " · dziś" : ""}`;
+                        }}
+                      />
+                    }
                   />
-                  <Legend />
                   <Area
                     type="monotone"
                     dataKey="amount"
                     name="Na koniec miesiąca"
-                    stroke="#0d9488"
+                    stroke={CHART_COLORS.income}
                     strokeWidth={2}
                     fill="url(#savingsMonthEndFill)"
-                    dot={{ r: 3 }}
-                    activeDot={{ r: 5 }}
+                    dot={false}
+                    activeDot={{ r: 4, strokeWidth: 2, stroke: "hsl(var(--card))" }}
+                    isAnimationActive={false}
                   />
                 </AreaChart>
               </ResponsiveContainer>
             )}
             <div className="space-y-2 text-sm">
               {[...monthEndSavings].reverse().map((point) => (
-                <div key={point.key} className="flex items-center justify-between rounded border px-3 py-2">
+                <div key={point.key} className="tnum flex items-center justify-between rounded-md border px-3 py-2">
                   <span className="capitalize">
                     {getMonthLabel(point.year, point.month)}
                     {point.current ? " · dziś" : ""}
@@ -605,7 +611,7 @@ export default function SavingsPage() {
       {primaryGoal && whatIfRemaining > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Co by było gdyby — {primaryGoal.category?.name}</CardTitle>
+            <CardTitle>Co by było gdyby — {primaryGoal.category?.name}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">
@@ -635,15 +641,17 @@ export default function SavingsPage() {
       {history.some((p) => p.amount > 0) && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Wpłaty w czasie</CardTitle>
+            <CardTitle>Wpłaty w czasie</CardTitle>
+            <p className="text-xs text-muted-foreground">Ile co miesiąc trafiło do kopert celów.</p>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={history}>
-                <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip formatter={(v) => formatCurrency(Number(v))} />
-                <Bar dataKey="amount" fill="#0d9488" name="Wpłata" />
+              <BarChart data={history} barCategoryGap="30%" margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid {...GRID_PROPS} />
+                <XAxis dataKey="label" {...AXIS_PROPS} />
+                <YAxis {...AXIS_PROPS} width={56} tickFormatter={formatCompactPln} />
+                <Tooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.6 }} content={<ChartTooltip />} />
+                <Bar dataKey="amount" fill={CHART_COLORS.income} name="Wpłata" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
@@ -673,28 +681,27 @@ export default function SavingsPage() {
           return (
             <Card key={goal.id} className={cn(behind && "border-warning/40")}>
               <CardHeader className="pb-2">
-                <CardTitle className="flex items-center justify-between gap-2 text-base">
+                <CardTitle className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-2">
-                    <PiggyBank className="h-4 w-4" />
+                    <PiggyBank className="h-4 w-4 text-primary" />
                     {goal.category?.icon} {goal.category?.name}
                   </span>
-                  <span className="text-xs font-normal text-muted-foreground">
-                    {TYPE_LABEL[goal.type]} · priorytet {goalPriority(goal)}
+                  <span className="flex items-center gap-1.5">
+                    <Badge variant="neutral">{TYPE_LABEL[goal.type]}</Badge>
+                    <Badge variant="outline">priorytet {goalPriority(goal)}</Badge>
                   </span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="flex justify-between text-sm">
-                  <span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="tnum">
                     {goal.type === "monthly_contribution"
                       ? `${formatCurrency(contributed)} / ${formatCurrency(target)} w tym miesiącu`
                       : `${formatCurrency(available)} / ${formatCurrency(target)}`}
                   </span>
-                  <span className={cn("font-medium", onTrack ? "text-success" : "text-warning")}>
-                    {progress.toFixed(0)}% · {onTrack ? "na bieżąco" : "zaległość"}
-                  </span>
+                  <Badge variant={onTrack ? "success" : "warning"}>{onTrack ? "na bieżąco" : "zaległość"}</Badge>
                 </div>
-                <Progress value={progress} />
+                <GoalProgress percent={progress} onTrack={onTrack} />
                 {goal.type !== "monthly_contribution" && (
                   <div className="flex flex-wrap gap-2 text-xs">
                     {marks.map((mark) => (
@@ -710,7 +717,7 @@ export default function SavingsPage() {
                     ))}
                   </div>
                 )}
-                <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
+                <div className="tnum flex flex-wrap gap-3 text-sm text-muted-foreground">
                   {goal.type !== "monthly_contribution" && <span>Zostało {formatCurrency(remaining)}</span>}
                   <span>Wpłata w tym miesiącu {formatCurrency(contributed)}</span>
                   {monthly > 0 && <span>Sugerowane {formatCurrency(monthly)}</span>}
@@ -769,11 +776,11 @@ export default function SavingsPage() {
       {recent.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Ostatnie wpłaty</CardTitle>
+            <CardTitle>Ostatnie wpłaty</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {recent.map((point) => (
-              <div key={point.key} className="flex justify-between rounded border px-3 py-2">
+              <div key={point.key} className="tnum flex justify-between rounded-md border px-3 py-2">
                 <span>{point.label}</span>
                 <span className="font-medium">{formatCurrency(point.amount)}</span>
               </div>
@@ -784,7 +791,7 @@ export default function SavingsPage() {
 
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-base">Konta oszczędnościowe</CardTitle>
+          <CardTitle>Konta oszczędnościowe</CardTitle>
           <Button size="sm" variant="outline" onClick={openCashDialog}>
             <Plus className="mr-1 h-4 w-4" />
             Dopisz gotówkę
@@ -792,7 +799,7 @@ export default function SavingsPage() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           {savingsAccounts?.map((account) => (
-            <div key={account.id} className="flex items-center justify-between gap-2 rounded border px-3 py-2">
+            <div key={account.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
               <span>{account.name}</span>
               <span className="flex items-center gap-1">
                 <span className="font-medium">{formatCurrency(Number(account.balance))}</span>
@@ -1064,6 +1071,19 @@ export default function SavingsPage() {
           </Button>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** Pasek postępu celu: zielony gdy na bieżąco, bursztynowy gdy zaległość (nie „przekroczenie”, więc bez czerwieni). */
+function GoalProgress({ percent, onTrack }: { percent: number; onTrack: boolean }) {
+  const width = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(width)} aria-valuemin={0} aria-valuemax={100}>
+        <div className={cn("h-full rounded-full transition-[width]", onTrack ? "bg-success" : "bg-warning")} style={{ width: `${width}%` }} />
+      </div>
+      <span className="tnum w-11 text-right text-xs font-semibold text-muted-foreground">{formatPercent(percent)}</span>
     </div>
   );
 }

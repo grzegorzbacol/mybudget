@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Scale, TrendingUp, CircleCheck, CalendarClock } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Scale, TrendingUp, CircleCheck, CalendarClock, AlertTriangle } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { StatCard } from "@/components/StatCard";
 import { formatCurrency, formatDate } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { useCashflowOverview } from "@/hooks/use-cashflow";
 import type { CashflowOverview } from "@/lib/types";
 
@@ -33,6 +33,7 @@ function plusReason(input: {
   return input.inTheBlack ? "Plan zasilony, miesiąc na plusie" : "Sprawdź przepływy";
 }
 
+/** Cztery karty „jak stoi gospodarstwo”: wartość netto, ten miesiąc, czy na plus, kiedy ciasno. */
 export function StatusStrip({
   overview,
   fetchWhenMissing = true,
@@ -47,7 +48,8 @@ export function StatusStrip({
   if (data.degraded) {
     return (
       <Card className="border-warning/40 bg-warning/5">
-        <CardContent className="py-3 text-sm text-warning">
+        <CardContent className="flex items-center gap-2 py-3 text-sm text-warning">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
           {data.warning || "Przepływy nie zdążyły się policzyć — nie pokazuję zer zamiast sald gospodarstwa."}
         </CardContent>
       </Card>
@@ -56,88 +58,70 @@ export function StatusStrip({
   const { supervision, wealth } = data;
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <Scale className="h-3.5 w-3.5" />
-            Wartość netto
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-xl font-bold">{formatCurrency(wealth.netWorth)}</p>
-          <p className="text-xs text-muted-foreground">
-            Cały majątek · w budżecie {formatCurrency(wealth.onBudget.netWorth)} · śledzone{" "}
-            {formatCurrency(wealth.tracking.netWorth)}
-          </p>
-          <Link href="/wealth" className="text-xs text-primary hover:underline">
-            Majątek
-          </Link>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <TrendingUp className="h-3.5 w-3.5" />
-            Ten miesiąc (konta w budżecie)
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className={cn("text-xl font-bold", supervision.monthNet >= 0 ? "text-success" : "text-destructive")}>
-            {formatCurrency(supervision.monthNet)}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Wpływy {formatCurrency(supervision.actualIncome)} · wydatki {formatCurrency(supervision.actualSpending)}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            To nie jest saldo kont — tylko ruchy w tym miesiącu, bez transferów i kont śledzonych.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Prognoza {formatCurrency(supervision.projectedNet)} · tempo {formatCurrency(supervision.spendPacePerDay)}/dzień
-          </p>
-        </CardContent>
-      </Card>
-      <Card className={supervision.inTheBlack ? "" : "border-warning/40 bg-warning/5"}>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <CircleCheck className="h-3.5 w-3.5" />
-            Czy wychodzę na plus?
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-xl font-bold">{supervision.inTheBlack ? "Tak" : "Nie do końca"}</p>
-          <p className="text-xs text-muted-foreground">{plusReason(supervision)}</p>
-        </CardContent>
-      </Card>
-      <Card className={supervision.tightOn ? "border-warning/40 bg-warning/5" : ""}>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <CalendarClock className="h-3.5 w-3.5" />
-            Kiedy ciasno?
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-xl font-bold">{supervision.tightOn ? formatDate(supervision.tightOn) : "W horyzoncie OK"}</p>
-          <p className="text-xs text-muted-foreground">
-            {supervision.tightOn
-              ? `Saldo w budżecie spadłoby poniżej zera przy: ${supervision.tightPayee}`
-              : "Zaplanowane wpływy pokrywają wypływy"}
-          </p>
-          <Link href="/cashflow" className="text-xs text-primary hover:underline">
-            Cashflow / Przepływy
-          </Link>
-          {" · "}
-          <Link href="/review" className="text-xs text-primary hover:underline">
-            Przegląd
-          </Link>
-        </CardContent>
-      </Card>
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Wartość netto"
+          value={formatCurrency(wealth.netWorth)}
+          tone="info"
+          icon={Scale}
+          help="Cały majątek: aktywa (konta, oszczędności, mieszkanie, auto) minus zobowiązania (karty, kredyty)."
+          hint={
+            <>
+              W budżecie {formatCurrency(wealth.onBudget.netWorth)} · śledzone {formatCurrency(wealth.tracking.netWorth)} ·{" "}
+              <Link href="/wealth" className="text-primary hover:underline">
+                Wartość netto
+              </Link>
+            </>
+          }
+        />
+        <StatCard
+          label="Ten miesiąc"
+          value={formatCurrency(supervision.monthNet)}
+          valueClassName={supervision.monthNet >= 0 ? "text-success" : "text-destructive"}
+          tone={supervision.monthNet >= 0 ? "positive" : "negative"}
+          icon={TrendingUp}
+          help="Wpływy minus wydatki na kontach w budżecie w tym miesiącu. To nie jest saldo kont — tylko ruchy, bez transferów i kont śledzonych."
+          hint={
+            <>
+              Wpływy {formatCurrency(supervision.actualIncome)} · wydatki {formatCurrency(supervision.actualSpending)}
+              <br />
+              Prognoza {formatCurrency(supervision.projectedNet)} · tempo {formatCurrency(supervision.spendPacePerDay)}/dzień
+            </>
+          }
+        />
+        <StatCard
+          label="Czy wychodzę na plus?"
+          value={supervision.inTheBlack ? "Tak" : "Nie do końca"}
+          tone={supervision.inTheBlack ? "positive" : "warning"}
+          icon={CircleCheck}
+          hint={plusReason(supervision)}
+          help="Odpowiedź „Tak”, gdy koperty pokrywają zaplanowane rachunki, Do rozdzielenia nie jest na minusie i prognoza miesiąca jest dodatnia."
+        />
+        <StatCard
+          label="Kiedy ciasno?"
+          value={supervision.tightOn ? formatDate(supervision.tightOn) : "W horyzoncie OK"}
+          tone={supervision.tightOn ? "warning" : "positive"}
+          icon={CalendarClock}
+          help="Symulacja: saldo kont w budżecie + zaplanowane wpływy − zaplanowane rachunki. Data, w której saldo spadłoby poniżej zera."
+          hint={
+            <>
+              {supervision.tightOn ? `Saldo spadłoby poniżej zera przy: ${supervision.tightPayee}` : "Zaplanowane wpływy pokrywają wypływy"}
+              {" · "}
+              <Link href="/cashflow" className="text-primary hover:underline">
+                Przepływy
+              </Link>
+            </>
+          }
+        />
+      </div>
       {(supervision.threatenedGoals?.length ?? 0) > 0 && (
-        <Card className="border-warning/40 bg-warning/5 sm:col-span-2 lg:col-span-4">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Cele zagrożone cashflowem</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1 text-sm">
+        <Card className="border-warning/40 bg-warning/5">
+          <CardContent className="space-y-1 py-3 text-sm">
+            <p className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="h-4 w-4 text-warning" />
+              Cele zagrożone cashflowem
+            </p>
             {(supervision.threatenedGoals ?? []).slice(0, 3).map((goal) => (
               <p key={goal.id}>
                 <span className="font-medium">{goal.name}</span>

@@ -20,6 +20,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatDate } from "@/lib/format";
+import { PageHeader } from "@/components/PageHeader";
+import { Badge } from "@/components/ui/badge";
 
 type ActivityEntry = {
   id: string;
@@ -97,14 +99,12 @@ export default function HistoryPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Historia zmian</h1>
-        <p className="text-sm text-muted-foreground">
-          Każde dodanie, zmiana, usunięcie i import zostawiają tu ślad — razem z tym, kto i skąd
-          (ręcznie, CSV, bank, Lidl Plus, automat).
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Ustawienia"
+        title="Historia zmian"
+        description="Każde dodanie, zmiana, usunięcie i import zostawiają tu ślad — razem z tym, kto i skąd (ręcznie, CSV, bank, Lidl Plus, automat)."
+      />
 
       {error ? (
         <Card>
@@ -130,7 +130,7 @@ export default function HistoryPage() {
 
       {Array.from(byDay.entries()).map(([day, dayEntries]) => (
         <div key={day} className="space-y-2">
-          <h2 className="text-sm font-semibold text-muted-foreground">{formatDate(day)}</h2>
+          <h2 className="eyebrow">{formatDate(day)}</h2>
           <Card>
             <CardContent className="divide-y p-0">
               {dayEntries.map((entry) => {
@@ -139,12 +139,15 @@ export default function HistoryPage() {
                 const source = SOURCE_LABELS[entry.source] ?? entry.source;
                 return (
                   <div key={entry.id} className="flex items-start gap-3 px-4 py-3">
-                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden>
+                      <Icon className="h-4 w-4" />
+                    </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm">{entry.summary}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {timeOf(entry.created_at)} · {who}
-                        {entry.source !== "app" ? ` · ${source}` : ""}
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="tnum">{timeOf(entry.created_at)}</span>
+                        <span>· {who}</span>
+                        {entry.source !== "app" ? <Badge variant="neutral">{source}</Badge> : null}
                       </p>
                     </div>
                   </div>

@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useFamily, useFamilyMembers } from "@/hooks/use-family";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/PageHeader";
+import { Explainer } from "@/components/Explainer";
 
 interface SettleData {
   balances: Array<{ userId: string; displayName: string; net: number }>;
@@ -100,18 +103,26 @@ export default function SettlePage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Wspólny budżet</h1>
-        <p className="text-sm text-muted-foreground">
-          Kilka osób, jeden budżet: wspólne koperty, konta, Do rozdzielenia i cele oszczędnościowe. Podział wydatku nie
-          rozbija koperty — służy tylko do tego, kto komu oddaje.
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Ustawienia"
+        title="Wspólny budżet"
+        description="Domownicy, podział wydatków i rozliczenia „kto komu oddaje”."
+      />
+
+      <Explainer title="Jak to czytać?">
+        <p>
+          Kilka osób, <strong>jeden budżet</strong>: wspólne koperty, konta, „Do rozdzielenia” i cele oszczędnościowe.
         </p>
-      </div>
+        <p>
+          <strong>Podział wydatku</strong> nie rozbija koperty — koperta schodzi w całości. Podział służy tylko do tego,
+          kto komu oddaje; saldo poniżej pokazuje, ile każdy ma do zwrotu albo do oddania.
+        </p>
+      </Explainer>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Członkowie</CardTitle>
+          <CardTitle>Członkowie</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {(members ?? []).map((m) => (
@@ -123,7 +134,7 @@ export default function SettlePage() {
               </Avatar>
               <div className="flex-1">
                 <p className="font-medium">{m.profile?.display_name ?? "Użytkownik"}</p>
-                <p className="text-xs text-muted-foreground">{ROLE[m.role] ?? m.role}</p>
+                <Badge variant="neutral">{ROLE[m.role] ?? m.role}</Badge>
               </div>
             </div>
           ))}
@@ -175,7 +186,7 @@ export default function SettlePage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className={cn("text-xl font-bold", row.net > 0.005 ? "text-success" : row.net < -0.005 ? "text-destructive" : "")}>
+              <p className={cn("tnum text-xl font-bold", row.net > 0.005 ? "text-success" : row.net < -0.005 ? "text-destructive" : "")}>
                 {formatCurrency(row.net)}
               </p>
               <p className="text-sm text-muted-foreground">
@@ -188,7 +199,7 @@ export default function SettlePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Kto komu oddaje</CardTitle>
+          <CardTitle>Kto komu oddaje</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           {(data?.debts ?? []).length === 0 && (
@@ -213,7 +224,7 @@ export default function SettlePage() {
       {(data?.settlements?.length ?? 0) > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Historia rozliczeń</CardTitle>
+            <CardTitle>Historia rozliczeń</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {data!.settlements!.slice(0, 8).map((row) => (
@@ -221,7 +232,7 @@ export default function SettlePage() {
                 <span>
                   {formatDateShort(row.date)} · {row.memo}
                 </span>
-                <span className="font-medium">{formatCurrency(Number(row.amount))}</span>
+                <span className="tnum font-medium">{formatCurrency(Number(row.amount))}</span>
               </div>
             ))}
           </CardContent>

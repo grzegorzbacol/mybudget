@@ -26,6 +26,8 @@ import {
   openingTransactionsToInsert,
 } from "@/lib/setup-opening";
 import type { Account } from "@/lib/types";
+import { PageHeader } from "@/components/PageHeader";
+import { Badge } from "@/components/ui/badge";
 
 export default function SetupPage() {
   const router = useRouter();
@@ -174,14 +176,14 @@ export default function SetupPage() {
           <Label htmlFor={`opening-${account.id}`} className="font-medium">
             {account.name}
           </Label>
-          <span className="text-xs text-muted-foreground">
-            {ACCOUNT_TYPE_META[account.type]?.label ?? account.type}
-            {isOnBudget(account) ? "" : " · śledzone"}
+          <span className="flex items-center gap-1">
+            <Badge variant="neutral">{ACCOUNT_TYPE_META[account.type]?.label ?? account.type}</Badge>
+            {isOnBudget(account) ? null : <Badge variant="outline">śledzone</Badge>}
           </span>
         </div>
         <p className="text-xs text-muted-foreground">{openingHint(account)}</p>
         {funded ? (
-          <p className="text-sm">Już {formatCurrency(Number(account.balance))}</p>
+          <p className="tnum text-sm">Już {formatCurrency(Number(account.balance))}</p>
         ) : (
           <Input
             id={`opening-${account.id}`}
@@ -199,18 +201,16 @@ export default function SetupPage() {
   };
 
   return (
-    <div className="mx-auto max-w-lg space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Zacznij budżet</h1>
-        <p className="text-sm text-muted-foreground">
-          Podaj saldo każdego konta. Kwoty na kontach w budżecie idą do Do rozdzielenia, potem przydzielasz je do
-          kopert.
-        </p>
-      </div>
+    <div className="mx-auto max-w-lg space-y-5">
+      <PageHeader
+        eyebrow="Ustawienia"
+        title="Kreator startu"
+        description="Podaj saldo każdego konta. Kwoty na kontach w budżecie idą do „Do rozdzielenia”, potem przydzielasz je do kopert."
+      />
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">1. Saldo, które masz dziś</CardTitle>
+          <CardTitle>1. Saldo, które masz dziś</CardTitle>
           <CardDescription>
             Osobna kwota na każde konto. Gotówka, karta i bank nie mieszają się w jednym polu.
           </CardDescription>
@@ -252,13 +252,13 @@ export default function SetupPage() {
               ))}
               {onBudgetAccounts.length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground">Konta w budżecie</p>
+                  <p className="eyebrow">Konta w budżecie</p>
                   {onBudgetAccounts.map(renderAccountField)}
                 </div>
               )}
               {trackingAccounts.length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground">Konta śledzone</p>
+                  <p className="eyebrow">Konta śledzone</p>
                   {trackingAccounts.map(renderAccountField)}
                 </div>
               )}
@@ -299,7 +299,7 @@ export default function SetupPage() {
       {!alreadyFunded && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Albo zobacz, jak to działa</CardTitle>
+            <CardTitle>Albo zobacz, jak to działa</CardTitle>
             <CardDescription>
               Wstawia przykładowy miesiąc (wypłata, zakupy, czynsz, koperty, cel oszczędnościowy). Tylko na pustym budżecie.
             </CardDescription>

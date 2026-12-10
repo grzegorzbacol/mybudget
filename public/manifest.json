@@ -2,10 +2,10 @@
   "name": "MyBudget – Budżet domowy",
   "short_name": "MyBudget",
   "description": "Budżet kopertowy YNAB-style: oszczędzanie, przepływy i majątek w jednym gospodarstwie",
-  "start_url": "/budget",
+  "start_url": "/overview",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#7c3aed",
+  "theme_color": "#0d2838",
   "orientation": "portrait-primary",
   "icons": [
     {

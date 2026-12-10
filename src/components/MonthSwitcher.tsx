@@ -13,6 +13,7 @@ interface MonthSwitcherProps {
   onAllMonthsChange?: (allMonths: boolean) => void;
 }
 
+/** Kompaktowy przełącznik miesiąca w formie pigułki; obok opcjonalny przycisk „wszystkie miesiące”. */
 export function MonthSwitcher({
   year,
   month,
@@ -34,37 +35,47 @@ export function MonthSwitcher({
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex items-center rounded-full border bg-card shadow-card">
         <Button
           variant="ghost"
           size="icon"
+          className="h-9 w-9 rounded-full"
           onClick={() => goMonth(-1)}
           aria-label="Poprzedni miesiąc"
         >
-          <ChevronLeft className="h-5 w-5" />
+          <ChevronLeft className="h-4 w-4" />
         </Button>
-        <h2 className={cn("text-lg font-semibold", !allMonths && "capitalize")}>
+        <h2
+          className={cn(
+            "min-w-[11rem] text-center text-sm font-semibold",
+            allMonths ? "text-muted-foreground" : "capitalize"
+          )}
+        >
           {allMonths ? "Wszystkie miesiące" : getMonthLabel(year, month)}
         </h2>
-        <Button variant="ghost" size="icon" onClick={() => goMonth(1)} aria-label="Następny miesiąc">
-          <ChevronRight className="h-5 w-5" />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 rounded-full"
+          onClick={() => goMonth(1)}
+          aria-label="Następny miesiąc"
+        >
+          <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
       {onAllMonthsChange ? (
-        <div className="flex justify-center">
-          <Button
-            type="button"
-            size="sm"
-            variant={allMonths ? "default" : "outline"}
-            aria-pressed={allMonths}
-            aria-label="Pokaż transakcje ze wszystkich miesięcy"
-            className={cn("min-w-[12rem]", allMonths && "shadow-sm")}
-            onClick={() => onAllMonthsChange(!allMonths)}
-          >
-            {allMonths ? "Pokaż wybrany miesiąc" : "Pokaż wszystkie miesiące"}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant={allMonths ? "default" : "outline"}
+          aria-pressed={allMonths}
+          aria-label="Pokaż transakcje ze wszystkich miesięcy"
+          className="rounded-full"
+          onClick={() => onAllMonthsChange(!allMonths)}
+        >
+          {allMonths ? "Pokaż wybrany miesiąc" : "Pokaż wszystkie miesiące"}
+        </Button>
       ) : null}
     </div>
   );

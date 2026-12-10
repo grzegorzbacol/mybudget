@@ -7,7 +7,7 @@ import { ReceiptScanner } from "@/components/ReceiptScanner";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
 import { PlanForm } from "@/components/plan/PlanForm";
 
-/** Mobile capture: add a transaction or scan a receipt from any app screen. */
+/** Telefon: dodaj transakcję albo zeskanuj paragon z każdego ekranu. */
 export function CaptureFab() {
   const [formOpen, setFormOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
@@ -27,18 +27,14 @@ export function CaptureFab() {
         </Button>
         <Button
           size="icon"
-          className="bg-brand-gradient h-14 w-14 rounded-full border-0 text-white shadow-lg shadow-primary/40 hover:shadow-xl hover:shadow-primary/40 hover:brightness-110"
+          className="h-14 w-14 rounded-full border-0 bg-primary text-white shadow-lg shadow-primary/40 hover:shadow-xl hover:shadow-primary/40 hover:brightness-110"
           onClick={() => setFormOpen(true)}
           aria-label="Dodaj transakcję"
         >
           <Plus className="!size-6" />
         </Button>
       </div>
-      <TransactionForm
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        onPlanInstead={() => setPlanOpen(true)}
-      />
+      <TransactionForm open={formOpen} onOpenChange={setFormOpen} onPlanInstead={() => setPlanOpen(true)} />
       <PlanForm open={planOpen} onOpenChange={setPlanOpen} />
       <ReceiptScanner open={scannerOpen} onOpenChange={setScannerOpen} />
     </>

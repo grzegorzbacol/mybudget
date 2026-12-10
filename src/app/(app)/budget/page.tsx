@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Camera, CalendarClock, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/PageHeader";
 import { BudgetTable } from "@/components/budget/BudgetTable";
 import { PlanForm } from "@/components/plan/PlanForm";
 import { ReceiptScanner } from "@/components/ReceiptScanner";
@@ -23,27 +24,28 @@ export default function BudgetPage() {
   const [planOpen, setPlanOpen] = useState(false);
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Budżet</h1>
-          <p className="text-sm text-muted-foreground">Koperty · nadaj każdej złotówce zadanie</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setScannerOpen(true)}>
-            <Camera className="mr-2 h-4 w-4" />
-            Skanuj
-          </Button>
-          <Button variant="outline" onClick={() => setPlanOpen(true)}>
-            <CalendarClock className="mr-2 h-4 w-4" />
-            Zaplanuj
-          </Button>
-          <Button onClick={() => setFormOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            Transakcja
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Przegląd"
+        title="Budżet miesiąca"
+        description="Koperty: ustal limity i kontroluj realizację. Nadaj każdej złotówce zadanie."
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setScannerOpen(true)}>
+              <Camera className="h-4 w-4" />
+              Skanuj
+            </Button>
+            <Button variant="outline" onClick={() => setPlanOpen(true)}>
+              <CalendarClock className="h-4 w-4" />
+              Zaplanuj
+            </Button>
+            <Button onClick={() => setFormOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Dodaj transakcję
+            </Button>
+          </>
+        }
+      />
 
       <SectionErrorBoundary fallbackTitle="Nie udało się pokazać kopert">
         <BudgetTable
@@ -59,23 +61,20 @@ export default function BudgetPage() {
       <BudgetSecondaryStrips year={year} month={month} />
 
       <ReceiptScanner open={scannerOpen} onOpenChange={setScannerOpen} />
-      <TransactionForm
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        onPlanInstead={() => setPlanOpen(true)}
-      />
+      <TransactionForm open={formOpen} onOpenChange={setFormOpen} onPlanInstead={() => setPlanOpen(true)} />
       <PlanForm open={planOpen} onOpenChange={setPlanOpen} />
     </div>
   );
 }
 
-/** Heavy /api/cashflow + settle must not compete with first envelope paint. */
+/** Ciężkie /api/cashflow i rozliczenia nie mogą konkurować z pierwszym renderem kopert. */
 function BudgetSecondaryStrips({ year, month }: { year: number; month: number }) {
   const { data, isFetched } = useBudget(year, month);
   if (!isFetched) return null;
 
   return (
-    <>
+    <div className="space-y-4">
+      <h2 className="eyebrow pt-2">Sytuacja gospodarstwa</h2>
       <SectionErrorBoundary>
         <StatusStrip />
       </SectionErrorBoundary>
@@ -85,6 +84,6 @@ function BudgetSecondaryStrips({ year, month }: { year: number; month: number })
       <SectionErrorBoundary>
         <HouseholdStrip />
       </SectionErrorBoundary>
-    </>
+    </div>
   );
 }

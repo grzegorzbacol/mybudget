@@ -21,6 +21,8 @@ import { DetectTransfersButton } from "@/components/transactions/DetectTransfers
 import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
 import { ResetDataSettings } from "@/components/settings/ResetDataSettings";
 import { StartDateSettings } from "@/components/settings/StartDateSettings";
+import { PageHeader } from "@/components/PageHeader";
+import { Badge } from "@/components/ui/badge";
 
 export default function SettingsPage() {
   const { data: familyData } = useFamily();
@@ -64,12 +66,18 @@ export default function SettingsPage() {
   const isOwner = familyData?.membership.role === "owner" || familyData?.membership.role === "admin";
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Ustawienia</h1>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Ustawienia"
+        title="Konfiguracja"
+        description="Gospodarstwo, koperty, integracje z bankiem i Lidl Plus, kopia zapasowa."
+      />
+
+      <h2 className="eyebrow">Gospodarstwo</h2>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Pierwsza sesja</CardTitle>
+          <CardTitle>Pierwsza sesja</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <Button variant="outline" asChild>
@@ -96,7 +104,7 @@ export default function SettingsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Rodzina</CardTitle>
+          <CardTitle>Rodzina</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div>
@@ -131,7 +139,7 @@ export default function SettingsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Członkowie</CardTitle>
+          <CardTitle>Członkowie</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {members?.map((m) => (
@@ -143,9 +151,9 @@ export default function SettingsPage() {
               </Avatar>
               <div className="flex-1">
                 <p className="font-medium">{m.profile?.display_name ?? "Użytkownik"}</p>
-                <p className="text-xs text-muted-foreground">
+                <Badge variant="neutral">
                   {m.role === "owner" ? "Właściciel" : m.role === "admin" ? "Admin" : "Członek"}
-                </p>
+                </Badge>
               </div>
             </div>
           ))}
@@ -155,13 +163,9 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {isOwner && <StartDateSettings />}
-
-      <EnvelopesSettings />
-
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Wspólny budżet</CardTitle>
+          <CardTitle>Wspólny budżet</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>
@@ -174,13 +178,21 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {isOwner && <StartDateSettings />}
+
+      <h2 className="eyebrow pt-2">Koperty</h2>
+
+      <EnvelopesSettings />
+
+      <h2 className="eyebrow pt-2">Integracje</h2>
+
       <BankIntegrationSettings />
 
       <LidlIntegrationSettings />
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Import banku (mBank i inne)</CardTitle>
+          <CardTitle>Import banku (mBank i inne)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>
@@ -205,9 +217,11 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      <h2 className="eyebrow pt-2">Dane</h2>
+
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Kopia zapasowa</CardTitle>
+          <CardTitle>Kopia zapasowa</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>

@@ -34,18 +34,21 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { StatusStrip } from "@/components/overview/StatusStrip";
 import { SavingsStrip } from "@/components/overview/SavingsStrip";
+import { PageHeader } from "@/components/PageHeader";
+import { StatCard } from "@/components/StatCard";
+import { Explainer } from "@/components/Explainer";
+import { Badge } from "@/components/ui/badge";
 import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+  AXIS_PROPS,
+  CHART_COLORS,
+  ChartCard,
+  ChartTooltip,
+  GRID_PROPS,
+  TrendChart,
+  formatCompactPln,
+} from "@/components/charts";
+import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { AlertTriangle, CalendarDays, PiggyBank, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 
 const FREQ_LABEL: Record<ScheduledTransaction["frequency"], string> = {
   once: "Jednorazowo",
@@ -222,40 +225,49 @@ export default function CashflowPage() {
   const gapTotal = gapPlan.reduce((sum, row) => sum + row.add, 0);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold">Przepływy</h1>
-          <p className="text-sm text-muted-foreground">
-            Cashflow · wpływy vs wydatki, plan vs fakt, kiedy ciasno. Rachunki dzień po dniu:{" "}
-            <Link href="/payments" className="underline">
-              Płatności
-            </Link>
-            .
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Select value={String(days)} onValueChange={(v) => setDays(parseInt(v, 10))}>
-            <SelectTrigger className="w-[120px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="30">30 dni</SelectItem>
-              <SelectItem value="60">60 dni</SelectItem>
-              <SelectItem value="90">90 dni</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            Zaplanuj
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Operacje"
+        title="Przepływy"
+        description="Wpływy vs wydatki, plan vs fakt i prognoza salda — czy wychodzisz na plus i kiedy może być ciasno."
+        actions={
+          <>
+            <Select value={String(days)} onValueChange={(v) => setDays(parseInt(v, 10))}>
+              <SelectTrigger className="w-[120px]" aria-label="Horyzont">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="30">30 dni</SelectItem>
+                <SelectItem value="60">60 dni</SelectItem>
+                <SelectItem value="90">90 dni</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" />
+              Zaplanuj
+            </Button>
+          </>
+        }
+      />
 
-      <p className="text-sm text-muted-foreground">
-        Koperty mówią, czy plan jest zasilony. Poniżej: czy wychodzisz na plus i kiedy saldo w budżecie mogłoby spaść
-        poniżej zera przy zaplanowanych ruchach.
-      </p>
+      <Explainer title="Jak to czytać?">
+        <p>
+          <strong>Koperty</strong> mówią, czy plan jest zasilony: każdy zaplanowany rachunek ma kopertę, a w niej powinna
+          leżeć kwota na jego pokrycie. Poniżej widać, czy wychodzisz na plus i kiedy saldo w budżecie mogłoby spaść poniżej
+          zera przy zaplanowanych ruchach.
+        </p>
+        <p>
+          <strong>Plan</strong> to zaplanowane wypłaty i rachunki (jeszcze nie w rejestrze). <strong>Fakt</strong> to to, co
+          już zostało zaksięgowane na kontach w budżecie. Transfery i konta śledzone nie liczą się do przepływów.
+        </p>
+        <p>
+          Rachunki dzień po dniu, z oznaczaniem „opłacone”, są w widoku{" "}
+          <Link href="/payments" className="text-primary underline">
+            Płatności
+          </Link>
+          .
+        </p>
+      </Explainer>
 
       <StatusStrip overview={data} fetchWhenMissing={false} />
       {data?.budget ? <SavingsStrip budget={data.budget} /> : null}
@@ -266,7 +278,10 @@ export default function CashflowPage() {
           (data.supervision.overspentEnvelopes?.length ?? 0) > 0) && (
           <Card className="border-warning/40">
             <CardHeader>
-              <CardTitle className="text-base">Alerty przed wypłatą</CardTitle>
+              <CardTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-warning" />
+                Alerty przed wypłatą
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               {data.supervision.nextPayday ? (
@@ -331,64 +346,70 @@ export default function CashflowPage() {
 
       {cashflow && budget && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm text-muted-foreground">Do rozdzielenia</CardTitle>
-              </CardHeader>
-              <CardContent className="text-xl font-bold">{formatCurrency(budget.readyToAssign)}</CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm text-muted-foreground">Nadchodzące przychody (plan)</CardTitle>
-              </CardHeader>
-              <CardContent className="text-xl font-bold text-success">
-                {formatCurrency(cashflow.incomeUpcoming)}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm text-muted-foreground">Nadchodzące wydatki (plan)</CardTitle>
-              </CardHeader>
-              <CardContent className="text-xl font-bold">{formatCurrency(cashflow.expenseUpcoming)}</CardContent>
-            </Card>
-            <Card className={cashflow.unfundedTotal > 0 ? "border-warning/40" : ""}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm text-muted-foreground">Niezasilone koperty</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <p className={cn("text-xl font-bold", cashflow.unfundedTotal > 0 && "text-warning")}>
-                  {formatCurrency(cashflow.unfundedTotal)}
-                </p>
-                {gapPlan.length > 0 && budget.readyToAssign > 0 && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={allocateMany.isPending}
-                    onClick={() =>
-                      allocateMany.mutate(
-                        gapPlan.map((row) => ({
-                          category_id: row.category_id,
-                          year,
-                          month,
-                          allocated: row.allocated,
-                        }))
-                      )
-                    }
-                  >
-                    Zasil braki ({formatCurrency(gapTotal)})
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Do rozdzielenia"
+              value={formatCurrency(budget.readyToAssign)}
+              tone={budget.readyToAssign < 0 ? "negative" : "primary"}
+              icon={Wallet}
+              hint="Pieniądze na kontach w budżecie bez przypisanej koperty."
+              help="Gotówka w budżecie, która nie ma jeszcze zadania. Dodatnia: przydziel ją do kopert. Ujemna: przydzieliłeś więcej, niż masz na kontach."
+              valueClassName={budget.readyToAssign < 0 ? "text-destructive" : undefined}
+            />
+            <StatCard
+              label="Nadchodzące przychody"
+              value={formatCurrency(cashflow.incomeUpcoming)}
+              tone="positive"
+              icon={TrendingUp}
+              hint={`Zaplanowane wpływy w ciągu ${days} dni.`}
+              help="Suma zaplanowanych wypłat i innych wpływów w wybranym horyzoncie. To plan, nie zaksięgowane pieniądze."
+            />
+            <StatCard
+              label="Nadchodzące wydatki"
+              value={formatCurrency(cashflow.expenseUpcoming)}
+              tone="negative"
+              icon={TrendingDown}
+              hint={`Zaplanowane rachunki w ciągu ${days} dni.`}
+              help="Suma zaplanowanych rachunków i opłat w wybranym horyzoncie. Pojawią się w rejestrze dopiero po wprowadzeniu."
+            />
+            <StatCard
+              label="Niezasilone koperty"
+              value={formatCurrency(cashflow.unfundedTotal)}
+              tone={cashflow.unfundedTotal > 0 ? "warning" : "positive"}
+              icon={PiggyBank}
+              hint={cashflow.unfundedTotal > 0 ? "Tyle brakuje w kopertach na zaplanowane rachunki." : "Każdy zaplanowany rachunek ma pokrycie w kopercie."}
+              help="Różnica między zaplanowanymi rachunkami a tym, co leży w ich kopertach. „Zasil braki” przenosi brakującą kwotę z Do rozdzielenia."
+              valueClassName={cashflow.unfundedTotal > 0 ? "text-warning" : undefined}
+            >
+              {gapPlan.length > 0 && budget.readyToAssign > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2 w-fit"
+                  disabled={allocateMany.isPending}
+                  onClick={() =>
+                    allocateMany.mutate(
+                      gapPlan.map((row) => ({
+                        category_id: row.category_id,
+                        year,
+                        month,
+                        allocated: row.allocated,
+                      }))
+                    )
+                  }
+                >
+                  Zasil braki ({formatCurrency(gapTotal)})
+                </Button>
+              )}
+            </StatCard>
           </div>
 
           {(cashflow.timeline?.length ?? 0) > 0 && (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                <CardTitle className="text-base">
-                  Wpływy vs wydatki ({bucket === "month" ? "miesiąc" : "tydzień"})
-                </CardTitle>
+            <ChartCard
+              title={`Wpływy vs wydatki (${bucket === "month" ? "miesiąc" : "tydzień"})`}
+              description="Słupki = faktyczne ruchy na kontach w budżecie. Linie = zaplanowane wypłaty i rachunki."
+              help="Zielone słupki to zaksięgowane wpływy, czerwone — zaksięgowane wydatki. Przerywane linie pokazują plan w tym samym okresie, więc widać, czy fakt odbiega od planu."
+              actions={
                 <div className="flex gap-1 rounded-md bg-muted p-1 text-xs">
                   <button
                     type="button"
@@ -405,77 +426,92 @@ export default function CashflowPage() {
                     Miesiąc
                   </button>
                 </div>
-              </CardHeader>
-              <CardContent>
-                <p className="mb-3 text-sm text-muted-foreground">
-                  Słupki = faktyczne ruchy na kontach w budżecie. Linie = zaplanowane wypłaty i rachunki.
-                </p>
-                <ResponsiveContainer width="100%" height={240}>
-                  <ComposedChart data={cashflow.timeline}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-                    <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip formatter={(v) => formatCurrency(Number(v))} />
-                    <Legend />
-                    <Bar dataKey="actualIn" fill="#16a34a" name="Wpływy" />
-                    <Bar dataKey="actualOut" fill="#ef4444" name="Wydatki" />
-                    <Line type="monotone" dataKey="plannedIn" stroke="#86efac" name="Plan wpływy" />
-                    <Line type="monotone" dataKey="plannedOut" stroke="#fca5a5" name="Plan wydatki" />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
+              }
+              table={{
+                columns: [
+                  { key: "label", label: "Okres" },
+                  { key: "actualIn", label: "Wpływy", align: "right" },
+                  { key: "actualOut", label: "Wydatki", align: "right" },
+                  { key: "plannedIn", label: "Plan wpływy", align: "right" },
+                  { key: "plannedOut", label: "Plan wydatki", align: "right" },
+                ],
+                rows: cashflow.timeline.map((row) => ({
+                  label: row.label,
+                  actualIn: formatCurrency(row.actualIn),
+                  actualOut: formatCurrency(row.actualOut),
+                  plannedIn: formatCurrency(row.plannedIn),
+                  plannedOut: formatCurrency(row.plannedOut),
+                })),
+              }}
+            >
+              <ResponsiveContainer width="100%" height={260}>
+                <ComposedChart data={cashflow.timeline} barGap={3} barCategoryGap="28%" margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid {...GRID_PROPS} />
+                  <XAxis dataKey="label" {...AXIS_PROPS} />
+                  <YAxis {...AXIS_PROPS} tickFormatter={formatCompactPln} width={56} />
+                  <Tooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.6 }} content={<ChartTooltip />} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                  <Bar dataKey="actualIn" fill={CHART_COLORS.income} name="Wpływy" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey="actualOut" fill={CHART_COLORS.expense} name="Wydatki" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Line type="monotone" dataKey="plannedIn" stroke={CHART_COLORS.income} strokeDasharray="5 4" strokeWidth={2} dot={false} name="Plan wpływy" isAnimationActive={false} />
+                  <Line type="monotone" dataKey="plannedOut" stroke={CHART_COLORS.plan} strokeDasharray="5 4" strokeWidth={2} dot={false} name="Plan wydatki" isAnimationActive={false} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </ChartCard>
           )}
           {data.supervision?.runway && data.supervision.runway.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Prognoza salda w budżecie</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="mb-3 text-sm text-muted-foreground">
-                  Start: saldo kont w budżecie. Każdy zaplanowany wpływ/wydatek przesuwa linię — spadek poniżej zera
-                  to moment „kiedy ciasno”. Tempo wydatków:{" "}
-                  {formatCurrency(data.supervision.spendPacePerDay)}/dzień (przy tym tempie miesiąc:{" "}
-                  {formatCurrency(data.supervision.paceProjectedNet)}).
-                </p>
-                <ResponsiveContainer width="100%" height={220}>
-                  <LineChart data={data.supervision.runway}>
-                    <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                    <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip
-                      formatter={(v) => formatCurrency(Number(v))}
-                      labelFormatter={(label, payload) => {
-                        const itemPayee = payload?.[0]?.payload?.payee;
-                        return itemPayee ? `${label} · ${itemPayee}` : String(label);
-                      }}
-                    />
-                    <Line type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
+            <ChartCard
+              title="Prognoza salda w budżecie"
+              description={`Tempo wydatków: ${formatCurrency(data.supervision.spendPacePerDay)}/dzień (przy tym tempie miesiąc: ${formatCurrency(data.supervision.paceProjectedNet)}).`}
+              help="Start: saldo kont w budżecie. Każdy zaplanowany wpływ lub wydatek przesuwa linię. Spadek poniżej zera to moment „kiedy ciasno”."
+              table={{
+                columns: [
+                  { key: "date", label: "Data" },
+                  { key: "payee", label: "Ruch" },
+                  { key: "amount", label: "Kwota", align: "right" },
+                  { key: "balance", label: "Saldo po", align: "right" },
+                ],
+                rows: data.supervision.runway.map((row) => ({
+                  date: formatDateShort(row.date),
+                  payee: row.payee,
+                  amount: formatCurrency(row.amount),
+                  balance: (
+                    <span className={cn("font-semibold", row.balance < 0 && "text-destructive")}>{formatCurrency(row.balance)}</span>
+                  ),
+                })),
+              }}
+            >
+              <TrendChart
+                data={data.supervision.runway.map((row) => ({ label: formatDateShort(row.date), balance: row.balance, payee: row.payee }))}
+                series={[{ key: "balance", name: "Saldo w budżecie", color: CHART_COLORS.balance, area: true }]}
+                height={220}
+              />
+            </ChartCard>
           )}
           {cashflow.byCategory.length > 0 && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Czy plan jest zasilony?</CardTitle>
+                <CardTitle>Czy plan jest zasilony?</CardTitle>
+                <p className="text-xs text-muted-foreground">Koperta po kopercie: ile leży w środku, ile potrzeba na zaplanowane rachunki.</p>
               </CardHeader>
               <CardContent className="space-y-2">
                 {cashflow.byCategory.map((row) => (
                   <div key={row.categoryId} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                     <div>
                       <p className="font-medium">{row.categoryName}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="tnum text-xs text-muted-foreground">
                         Dostępne {formatCurrency(row.available)} · plan {formatCurrency(row.upcoming)}
                       </p>
                     </div>
                     {row.funded ? (
-                      <span className="flex items-center gap-1 text-success">
-                        <CheckCircle2 className="h-4 w-4" />
+                      <Badge variant="success">
+                        <CheckCircle2 className="h-3 w-3" />
                         Zasilone
-                      </span>
+                      </Badge>
                     ) : (
-                      <span className="text-warning">Brakuje {formatCurrency(row.shortfall)}</span>
+                      <Badge variant="warning" className="tnum">
+                        Brakuje {formatCurrency(row.shortfall)}
+                      </Badge>
                     )}
                   </div>
                 ))}
@@ -485,8 +521,12 @@ export default function CashflowPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">
-                Kalendarz ({cashflow.from} – {cashflow.to})
+              <CardTitle className="flex items-center gap-2">
+                <CalendarDays className="h-4 w-4 text-muted-foreground" />
+                Kalendarz
+                <Badge variant="neutral" className="tnum font-medium">
+                  {formatDateShort(cashflow.from)} – {formatDateShort(cashflow.to)}
+                </Badge>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -508,7 +548,7 @@ export default function CashflowPage() {
                   <div className="text-right">
                     <p
                       className={cn(
-                        "font-semibold",
+                        "tnum font-semibold",
                         item.kind === "income"
                           ? "text-success"
                           : item.kind === "expense"
@@ -531,7 +571,7 @@ export default function CashflowPage() {
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">Szablony cykliczne</CardTitle>
+              <CardTitle>Szablony cykliczne</CardTitle>
               <Button variant="outline" size="sm" asChild>
                 <Link href="/payments">Otwórz Płatności</Link>
               </Button>
@@ -544,7 +584,7 @@ export default function CashflowPage() {
                 <div key={rule.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{rule.payee}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="tnum text-xs text-muted-foreground">
                       {FREQ_LABEL[rule.frequency]} · następna {formatDateShort(rule.next_date)}
                       {rule.end_date ? ` · do ${formatDate(rule.end_date)}` : ""} · {formatCurrency(Number(rule.amount))}
                     </p>

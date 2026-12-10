@@ -2,8 +2,20 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Camera, ChevronRight, CalendarClock, Pencil, Trash2 } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Camera,
+  ChevronRight,
+  CalendarClock,
+  Pencil,
+  Trash2,
+  Wallet,
+} from "lucide-react";
+import { CategoryIcon } from "@/components/envelopes/CategoryIcon";
+import { StatCard } from "@/components/StatCard";
+import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -209,10 +221,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
 
   const planSummary = useMemo(() => plannedTotals(planned, accounts ?? []), [planned, accounts]);
 
-  const accountSummary = useMemo(
-    () => (accountScoped ? accountActivitySummary(visible) : null),
-    [accountScoped, visible]
-  );
+  const accountSummary = useMemo(() => accountActivitySummary(visible), [visible]);
 
   const allVisibleSelected = visible.length > 0 && visible.every((t) => selected.has(t.id));
   const someVisibleSelected = visible.some((t) => selected.has(t.id));
@@ -310,25 +319,51 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
           </Button>
         )}
       </div>
-      {accountSummary && visible.length > 0 && (
-        <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-          <p className="font-medium">
-            Zmiana na koncie:{" "}
-            <span className={cn(accountSummary.net < 0 ? "text-destructive" : "text-success")}>
-              {formatCurrency(accountSummary.net)}
-            </span>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Przychody {formatCurrency(accountSummary.income)} · wydatki {formatCurrency(accountSummary.expense)}
-            {(accountSummary.transferIn !== 0 || accountSummary.transferOut !== 0) &&
-              ` · transfery ${formatCurrency(accountSummary.transferOut)} / ${formatCurrency(accountSummary.transferIn)}`}
-          </p>
+      {visible.length > 0 && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <StatCard
+            label={accountScoped ? "Wpływy" : "Przychody"}
+            value={formatCurrency(accountSummary.income)}
+            tone="positive"
+            icon={ArrowDownLeft}
+            className="p-3 sm:p-4"
+            valueClassName="text-xl"
+          />
+          <StatCard
+            label="Wydatki"
+            value={formatCurrency(Math.abs(accountSummary.expense))}
+            tone="negative"
+            icon={ArrowUpRight}
+            className="p-3 sm:p-4"
+            valueClassName="text-xl"
+          />
+          <StatCard
+            label={accountScoped ? "Zmiana na koncie" : "Saldo okresu"}
+            value={formatCurrency(accountScoped ? accountSummary.net : accountSummary.income + accountSummary.expense)}
+            tone="info"
+            icon={Wallet}
+            className="p-3 sm:p-4"
+            valueClassName={cn(
+              "text-xl",
+              (accountScoped ? accountSummary.net : accountSummary.income + accountSummary.expense) < 0 && "text-destructive"
+            )}
+            hint={
+              accountScoped
+                ? accountSummary.transferIn !== 0 || accountSummary.transferOut !== 0
+                  ? `Z transferami: ${formatCurrency(accountSummary.transferOut)} / ${formatCurrency(accountSummary.transferIn)}`
+                  : "Wpływy minus wydatki na tym koncie"
+                : "Widoczne wiersze, bez transferów"
+            }
+          />
         </div>
       )}
       {planned.length > 0 && (
         <div className="rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-sm">
           <p className="font-medium">
-            {allMonths ? "Plan na 90 dni" : "Plan w tym miesiącu"}: przychody{" "}
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {allMonths ? "Plan na 90 dni" : "Plan w tym miesiącu"}
+            </span>
+            {" · "}przychody{" "}
             <span className="text-success">{formatCurrency(planSummary.income)}</span>
             {" · "}
             wydatki {formatCurrency(planSummary.expense)}
@@ -392,7 +427,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
       <div className="space-y-4">
         {planned.length > 0 && (
           <div className="space-y-2">
-            <h3 className="px-1 text-sm font-semibold text-muted-foreground">
+            <h3 className="px-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               {allMonths ? "Zaplanowane (90 dni)" : "Zaplanowane w tym miesiącu"}
             </h3>
             {planned.map((item) => {
@@ -402,15 +437,17 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
               return (
                 <div
                   key={item.id}
-                  className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-2"
+                  className="flex items-center gap-3 rounded-xl border border-dashed bg-card/60 px-3 py-2"
                 >
-                  <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground" aria-hidden>
+                    <CalendarClock className="h-4 w-4" />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate font-medium">{item.payee}</p>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <Badge variant="neutral" className="uppercase tracking-wide">
                         Plan
-                      </span>
+                      </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {formatDateShort(item.date)}
@@ -427,7 +464,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                   </div>
                   <span
                     className={cn(
-                      "shrink-0 font-semibold",
+                      "tnum shrink-0 font-semibold",
                       item.kind === "income" || amount > 0
                         ? "text-success"
                         : item.kind === "transfer"
@@ -468,17 +505,19 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         {monthGroups.map((group) => (
           <div key={group.key} className="space-y-2">
             {group.label ? (
-              <h3 className="px-1 text-sm font-semibold capitalize text-muted-foreground">{group.label}</h3>
+              <h3 className="px-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{group.label}</h3>
             ) : null}
             {group.items.map((t) => {
           const title = displayPayee(t.payee, t.memo);
           const transfer = isTransferTx(t);
           const direction = transfer ? transferDirectionLabel(t, accounts ?? []) : "";
+          const income = !transfer && Number(t.amount) > 0;
+          const initials = t.profile?.display_name?.slice(0, 2).toUpperCase();
           return (
           <div
             key={t.id}
             className={cn(
-              "flex items-stretch gap-2 rounded-lg border transition-colors hover:bg-muted/30",
+              "flex items-stretch gap-2 rounded-xl border bg-card transition-colors hover:bg-muted/30",
               t.payment_unconfirmed && "border-destructive/60 bg-destructive/5 hover:bg-destructive/10"
             )}
           >
@@ -498,13 +537,31 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
               type="button"
               onClick={() => openDetail(t)}
               aria-label={transactionRowAriaLabel(title)}
-              className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-3 pr-3 text-left"
+              className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-2.5 pr-3 text-left"
             >
-              <Avatar className="h-8 w-8 shrink-0">
-                <AvatarFallback className="text-xs">
-                  {t.profile?.display_name?.slice(0, 2).toUpperCase() ?? "??"}
-                </AvatarFallback>
-              </Avatar>
+              <span
+                aria-hidden
+                className={cn(
+                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
+                  transfer
+                    ? "bg-muted text-muted-foreground"
+                    : income && !t.category
+                      ? "bg-success/12 text-success"
+                      : t.category
+                        ? "bg-accent"
+                        : "bg-muted text-muted-foreground"
+                )}
+              >
+                {transfer ? (
+                  <ArrowLeftRight className="h-4 w-4" />
+                ) : t.category ? (
+                  <CategoryIcon icon={t.category.icon} size="sm" />
+                ) : income ? (
+                  <ArrowDownLeft className="h-4 w-4" />
+                ) : (
+                  <span className="text-sm font-semibold">?</span>
+                )}
+              </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <p className="truncate font-medium">{title}</p>
@@ -518,6 +575,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                     ? ` · Transfer · ${direction}`
                     : ` · ${transactionRegisterHint(t)}`}
                   {!transfer && t.account && ` · ${t.account.type === "cash" ? "💵 " : "🏦 "}${t.account.name}`}
+                  {initials ? ` · ${initials}` : ""}
                   {t.payment_unconfirmed && (
                     <span className="font-medium text-destructive"> · Brak w banku — gotówka?</span>
                   )}
@@ -529,7 +587,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                   )}
                 </p>
               </div>
-              <span className={cn("shrink-0 font-semibold", transactionAmountClass(t, accountScoped))}>
+              <span className={cn("tnum shrink-0 font-semibold", transactionAmountClass(t, accountScoped))}>
                 {formatCurrency(t.amount)}
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />

@@ -30,5 +30,5 @@ export default async function HomePage() {
     redirect("/setup");
   }
 
-  redirect("/budget");
+  redirect("/overview");
 }

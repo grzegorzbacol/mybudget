@@ -3,12 +3,17 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Circle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, Droplets, PiggyBank, Split } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusStrip } from "@/components/overview/StatusStrip";
+import { PageHeader } from "@/components/PageHeader";
+import { StatCard } from "@/components/StatCard";
+import { Explainer } from "@/components/Explainer";
+import { Badge } from "@/components/ui/badge";
+import { ChartCard, DonutChart, formatPercent } from "@/components/charts";
 import { useBudget } from "@/hooks/use-budget";
 import { useCashflowOverview } from "@/hooks/use-cashflow";
 import { useFamily } from "@/hooks/use-family";
@@ -30,7 +35,6 @@ import {
 } from "@/lib/savings";
 import type { Goal, MonthlyReport } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Treemap, ResponsiveContainer, Tooltip } from "recharts";
 
 export default function ReviewPage() {
   const { year, month } = getCurrentYearMonth();
@@ -142,8 +146,8 @@ export default function ReviewPage() {
 
   if (budgetLoading || !familyData) {
     return (
-      <div className="space-y-4" role="status" aria-busy="true">
-        <h1 className="text-2xl font-bold">Przegląd</h1>
+      <div className="space-y-5" role="status" aria-busy="true">
+        <PageHeader eyebrow="Przegląd" title="Przegląd tygodnia" />
         <div className="h-24 animate-pulse rounded-lg border bg-muted/40" />
         <div className="h-48 animate-pulse rounded-lg border bg-muted/40" />
         <div className="h-48 animate-pulse rounded-lg border bg-muted/40" />
@@ -152,20 +156,36 @@ export default function ReviewPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Przegląd</h1>
-        <p className="text-sm text-muted-foreground">
-          Rytuał tygodnia i analityka oszczędzania: wycieki, tempo celów, co by było gdyby.
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Przegląd"
+        title="Przegląd tygodnia"
+        description="Rytuał tygodnia i analityka oszczędzania: stopa oszczędności, wycieki, tempo celów i „co by było gdyby”."
+      />
+
+      <Explainer title="Jak to czytać?">
+        <p>
+          <strong>Rytuał tygodnia</strong> to krótka lista rzeczy do sprawdzenia raz w tygodniu. Część odhacza się sama
+          (gdy np. nie ma transakcji bez kategorii), resztę zaznaczasz ręcznie — stan trzyma się do końca tygodnia.
         </p>
-      </div>
+        <p>
+          <strong>Stopa oszczędności</strong> to część przychodu z tego miesiąca, która trafiła do kopert celów.{" "}
+          <strong>Wycieki</strong> to przekroczone koperty i wydatki bez kategorii — pieniądze, które „uciekły” z planu.
+        </p>
+        <p>
+          <strong>Tempo celów</strong> porównuje obecne wpłaty z tym, czego potrzeba, żeby zdążyć na termin celu.
+        </p>
+      </Explainer>
 
       <StatusStrip overview={overview} fetchWhenMissing={false} />
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">
-            Rytuał tygodnia ({doneCount}/{ritual.length})
+          <CardTitle className="flex items-center gap-2">
+            Rytuał tygodnia
+            <Badge variant={doneCount === ritual.length ? "success" : "neutral"} className="tnum">
+              {doneCount}/{ritual.length}
+            </Badge>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -199,46 +219,56 @@ export default function ReviewPage() {
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Stopa oszczędności</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{flow.savingsRate.toFixed(0)}%</p>
-            <p className="text-xs text-muted-foreground">
-              {formatCurrency(flow.saved)} z {formatCurrency(flow.income)} przychodu w miesiącu (koperty, nie cały
-              majątek)
-            </p>
-          </CardContent>
-        </Card>
-        <Card className={leak.overspentTotal > 0 || leak.uncategorizedCount > 0 ? "border-warning/40" : ""}>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Wycieki</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{formatCurrency(leak.overspentTotal)}</p>
-            <p className="text-xs text-muted-foreground">
-              Przekroczenia kopert
-              {leak.uncategorizedCount > 0 ? ` · ${leak.uncategorizedCount} bez kategorii` : ""}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Gdzie idzie przychód</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1 text-sm">
-            <p>Oszczędności {formatCurrency(flow.saved)}</p>
-            <p>Wydatki w kopertach {formatCurrency(flow.spent)}</p>
-            <p className="text-muted-foreground">Reszta {formatCurrency(flow.leftover)}</p>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Stopa oszczędności"
+          value={formatPercent(flow.savingsRate)}
+          tone="primary"
+          icon={PiggyBank}
+          hint={`${formatCurrency(flow.saved)} z ${formatCurrency(flow.income)} przychodu w miesiącu (koperty celów, nie cały majątek).`}
+          help="Ile procent przychodu z tego miesiąca trafiło do kopert celów oszczędnościowych. Liczy wpłaty do kopert, nie stan całego majątku."
+        />
+        <StatCard
+          label="Wycieki"
+          value={formatCurrency(leak.overspentTotal)}
+          tone={leak.overspentTotal > 0 || leak.uncategorizedCount > 0 ? "warning" : "positive"}
+          icon={Droplets}
+          hint={
+            leak.overspentTotal > 0 || leak.uncategorizedCount > 0
+              ? `Przekroczenia kopert${leak.uncategorizedCount > 0 ? ` · ${leak.uncategorizedCount} bez kategorii` : ""}`
+              : "Żadna koperta nie jest na minusie, wszystko ma kategorię."
+          }
+          help="Suma kwot, o które koperty zeszły poniżej zera, plus liczba transakcji bez kategorii. To wydatki poza planem."
+          valueClassName={leak.overspentTotal > 0 ? "text-warning" : undefined}
+        />
+        <StatCard
+          label="Gdzie idzie przychód"
+          value={formatCurrency(flow.income)}
+          tone="info"
+          icon={Split}
+          help="Podział przychodu z tego miesiąca: ile poszło do kopert celów, ile wydano z kopert, a ile jeszcze nie ma zadania."
+        >
+          <ul className="tnum mt-1 space-y-0.5 text-xs">
+            <li className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Oszczędności</span>
+              <span className="font-medium text-success">{formatCurrency(flow.saved)}</span>
+            </li>
+            <li className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Wydatki w kopertach</span>
+              <span className="font-medium">{formatCurrency(flow.spent)}</span>
+            </li>
+            <li className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Reszta</span>
+              <span className="font-medium">{formatCurrency(flow.leftover)}</span>
+            </li>
+          </ul>
+        </StatCard>
       </div>
 
       {primaryGoal && remaining > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Co by było gdyby — {primaryGoal.category?.name}</CardTitle>
+            <CardTitle>Co by było gdyby — {primaryGoal.category?.name}</CardTitle>
+            <p className="text-xs text-muted-foreground">Sprawdź, o ile szybciej osiągniesz cel, dokładając stałą kwotę co miesiąc.</p>
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">
@@ -265,14 +295,15 @@ export default function ReviewPage() {
       {paces.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Tempo celów</CardTitle>
+            <CardTitle>Tempo celów</CardTitle>
+            <p className="text-xs text-muted-foreground">Czy przy obecnych wpłatach zdążysz na termin każdego celu.</p>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {paces.map((row) => (
-              <div key={row.id} className="flex items-center justify-between gap-2 rounded border px-3 py-2">
+              <div key={row.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
                 <div>
                   <p className="font-medium">{row.name}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="tnum text-xs text-muted-foreground">
                     {row.monthsNeeded == null
                       ? "Brak tempa wpłat"
                       : row.monthsNeeded === 0
@@ -281,9 +312,7 @@ export default function ReviewPage() {
                     {row.monthsLeft != null ? ` · deadline za ${row.monthsLeft} mies.` : ""}
                   </p>
                 </div>
-                <span className={cn("text-xs font-medium", row.onTrack ? "text-success" : "text-warning")}>
-                  {row.onTrack ? "Na bieżąco" : "Zaległość"}
-                </span>
+                <Badge variant={row.onTrack ? "success" : "warning"}>{row.onTrack ? "Na bieżąco" : "Zaległość"}</Badge>
               </div>
             ))}
           </CardContent>
@@ -291,30 +320,36 @@ export default function ReviewPage() {
       )}
 
       {tree.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Wydatki wg grup (treemap)</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={260}>
-              <Treemap data={tree} dataKey="size" nameKey="name" stroke="#fff">
-                <Tooltip formatter={(v) => formatCurrency(Number(v))} />
-              </Treemap>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+        <ChartCard
+          title="Wydatki według grup"
+          description="Udział grup kopert w wydatkach tego miesiąca."
+          help="Każdy wycinek to jedna grupa kopert (np. Mieszkanie, Jedzenie). Procent liczony od sumy wydatków miesiąca."
+          table={{
+            columns: [
+              { key: "name", label: "Grupa" },
+              { key: "value", label: "Kwota", align: "right" },
+            ],
+            rows: tree.map((row) => ({ name: row.name, value: formatCurrency(row.size) })),
+          }}
+        >
+          <DonutChart data={tree.map((row) => ({ name: row.name, value: row.size }))} centerLabel="wydatki" height={220} />
+        </ChartCard>
       )}
 
       {leak.overspentEnvelopes.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Koperty na minusie</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-destructive" />
+              Koperty na minusie
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">Przenieś środki z innej koperty albo z Do rozdzielenia, żeby wyzerować minus.</p>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {leak.overspentEnvelopes.map((row) => (
-              <div key={row.id} className="flex justify-between rounded border px-3 py-2">
-                <span>{row.name}</span>
-                <span className="font-medium text-destructive">−{formatCurrency(row.amount)}</span>
+              <div key={row.id} className="flex justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
+                <span className="font-medium">{row.name}</span>
+                <span className="tnum font-semibold text-destructive">−{formatCurrency(row.amount)}</span>
               </div>
             ))}
           </CardContent>

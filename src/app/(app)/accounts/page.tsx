@@ -2,17 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Landmark, Pencil, PiggyBank, Plus, Scale, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/PageHeader";
+import { StatCard } from "@/components/StatCard";
+import { Explainer } from "@/components/Explainer";
+import { ChartCard, TrendChart, CHART_COLORS } from "@/components/charts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -39,6 +36,7 @@ import { ACCOUNT_TYPE_META, computeNetWorth, displayBalance, isLiabilityType } f
 import { isQaLeftoverAccountName } from "@/lib/account-delete-policy";
 import type { Account, Transaction } from "@/lib/types";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { TransactionList } from "@/components/transactions/TransactionList";
 import { AccountsBudgetCheckBanner } from "@/components/budget/AccountsBudgetCheck";
 import { useBudget } from "@/hooks/use-budget";
@@ -294,27 +292,36 @@ export default function AccountsPage() {
 
   const renderAccount = (account: Account) => {
     const shown = truthById.get(account.id) ?? account;
+    const liability = isLiabilityType(account.type);
+    const balance = displayBalance(shown);
     return (
-      <Card key={account.id}>
+      <Card key={account.id} className={cn(selected?.id === account.id && "ring-2 ring-primary/40")}>
         <CardContent className="p-4">
-          <div className="flex items-center justify-between gap-3">
-            <button type="button" className="text-left" onClick={() => setSelected(account)}>
-              <p className="font-medium">{account.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {ACCOUNT_TYPE_META[account.type]?.label ?? account.type}
-                {isOnBudget(account) ? "" : " · śledzone (poza budżetem)"}
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setSelected(account)}>
+              <span
+                aria-hidden
+                className={cn(
+                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                  liability ? "bg-destructive/12 text-destructive" : isOnBudget(account) ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"
+                )}
+              >
+                <Landmark className="h-5 w-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">{account.name}</span>
+                <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <Badge variant="neutral">{ACCOUNT_TYPE_META[account.type]?.label ?? account.type}</Badge>
+                  <Badge variant={isOnBudget(account) ? "default" : "outline"}>
+                    {isOnBudget(account) ? "w budżecie" : "śledzone"}
+                  </Badge>
+                </span>
+              </span>
             </button>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <div className="text-right">
-                <p className="text-lg font-bold">{formatCurrency(displayBalance(shown))}</p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openEdit(account)}
-              >
-                <Pencil className="mr-1 h-4 w-4" />
+              <p className={cn("tnum text-lg font-bold", balance < 0 && "text-destructive")}>{formatCurrency(balance)}</p>
+              <Button variant="outline" size="sm" onClick={() => openEdit(account)}>
+                <Pencil className="h-4 w-4" />
                 Edytuj
               </Button>
               <Button
@@ -343,69 +350,76 @@ export default function AccountsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Konta</h1>
-        <Button onClick={() => setAddOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Nowe konto
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Majątek"
+        title="Konta"
+        description="Salda kont w budżecie i śledzonych. Kliknij konto, żeby zobaczyć jego rejestr."
+        actions={
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4" />
+            Nowe konto
+          </Button>
+        }
+      />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Wartość netto</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold">{formatCurrency(wealth.netWorth)}</p>
-            <Button variant="link" className="h-auto px-0" asChild>
-              <Link href="/wealth">Zobacz majątek</Link>
-            </Button>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">W budżecie</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold">{formatCurrency(onBudgetWealth.netWorth)}</p>
-            <p className="text-sm text-muted-foreground">To pieniądze, które rozdzielasz w kopertach.</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Śledzone</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold">{formatCurrency(trackingWealth.netWorth)}</p>
-            <p className="text-sm text-muted-foreground">Poza budżetem (inwestycje, mieszkanie, kredyty).</p>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Wartość netto"
+          value={formatCurrency(wealth.netWorth)}
+          tone="info"
+          icon={Scale}
+          valueClassName={wealth.netWorth < 0 ? "text-destructive" : undefined}
+          hint={
+            <Link href="/wealth" className="text-primary hover:underline">
+              Zobacz majątek
+            </Link>
+          }
+          help="Aktywa minus zobowiązania ze wszystkich kont — w budżecie i śledzonych."
+        />
+        <StatCard
+          label="W budżecie"
+          value={formatCurrency(onBudgetWealth.netWorth)}
+          tone="primary"
+          icon={PiggyBank}
+          hint="To pieniądze, które rozdzielasz w kopertach."
+          help="Konta w budżecie zasilają „Do rozdzielenia”. Karty kredytowe w budżecie obniżają tę kwotę o dług."
+        />
+        <StatCard
+          label="Śledzone"
+          value={formatCurrency(trackingWealth.netWorth)}
+          tone="neutral"
+          icon={Landmark}
+          hint="Poza budżetem: inwestycje, mieszkanie, kredyty."
+          help="Konta śledzone liczą się do wartości netto, ale nie do kopert — ich ruchy nie są wydatkami ani przychodami budżetu."
+        />
       </div>
 
       {accountsBudgetCheck ? <AccountsBudgetCheckBanner check={accountsBudgetCheck} /> : null}
 
       {chartData.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Saldo budżetu w czasie</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={chartData}>
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip formatter={(v) => formatCurrency(Number(v))} />
-                <Line type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+        <ChartCard
+          title="Saldo budżetu w czasie"
+          description="Łączne saldo kont w budżecie po każdym dniu z ruchem (ostatnie 30 dni z transakcjami)."
+          table={{
+            columns: [
+              { key: "date", label: "Dzień" },
+              { key: "balance", label: "Saldo", align: "right" },
+            ],
+            rows: chartData.map((row) => ({ date: row.date, balance: formatCurrency(row.balance) })),
+          }}
+        >
+          <TrendChart
+            data={chartData}
+            labelKey="date"
+            height={200}
+            series={[{ key: "balance", name: "Saldo w budżecie", color: CHART_COLORS.balance, area: true }]}
+          />
+        </ChartCard>
       )}
 
       <div className="space-y-2">
-        <h2 className="text-sm font-semibold text-muted-foreground">Konta w budżecie</h2>
+        <h2 className="eyebrow">Konta w budżecie</h2>
         {accountsLoading && (
           <div className="space-y-2" role="status" aria-busy="true">
             {[0, 1].map((i) => (
@@ -425,16 +439,27 @@ export default function AccountsPage() {
         {onBudgetAccounts.map(renderAccount)}
         {trackingAccounts.length > 0 && (
           <>
-            <h2 className="pt-2 text-sm font-semibold text-muted-foreground">Konta śledzone</h2>
+            <h2 className="eyebrow pt-3">Konta śledzone</h2>
             {trackingAccounts.map(renderAccount)}
           </>
         )}
       </div>
 
+      <Explainer title="Konta w budżecie a śledzone — jaka różnica?">
+        <p>
+          <strong>Konto w budżecie</strong> (rachunek, gotówka, karta) zasila „Do rozdzielenia”, a jego wydatki schodzą z
+          kopert. <strong>Konto śledzone</strong> (inwestycje, mieszkanie, kredyt) liczy się tylko do wartości netto.
+        </p>
+        <p>
+          <strong>Uzgodnij</strong> wpisuje saldo z wyciągu — różnica zapisuje się jako korekta. Edycja zmienia tylko nazwę,
+          typ i to, czy konto liczy się w kopertach.
+        </p>
+      </Explainer>
+
       {selected && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Rejestr — {selected.name}</CardTitle>
+            <CardTitle>Rejestr — {selected.name}</CardTitle>
           </CardHeader>
           <CardContent>
             <TransactionList accountId={selected.id} />

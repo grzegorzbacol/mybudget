@@ -104,7 +104,8 @@ Dane przykładowe (tylko pusty budżet): Ustawienia → **Wczytaj dane przykład
   Dodatkowo wejście na /transactions odpala cichą synchronizację, gdy `last_sync_at`
   jest starszy niż 12 h. Ręczne wywołanie z zewnątrz:
   `curl -X POST -H "Authorization: Bearer $SETUP_SECRET" https://twoja-domena/api/integrations/lidl/sync`.
-- **Budżet miesięczny** — koperty, Do rozdzielenia, przydział, **Zasil braki**, przenoszenie środków, zaległości
+- **Podgląd roku (`/overview`)** — strona startowa: przychody / wydatki / saldo roczne, stopa oszczędności, kalendarz z dniami wydatków i rachunkami, struktura przychodów i wydatków (donuty), zestawienie miesięczne (klik słupka wybiera miesiąc), plan vs wykonanie w miesiącach, najwięksi odbiorcy; dane z `GET /api/reports/yearly?year=YYYY` (`src/lib/yearly-report.ts`)
+- **Budżet miesiąca (`/budget`)** — koperty jako tabela Plan | Wykonanie | Dostępne | Realizacja (pasek + procent), Do rozdzielenia, **Zasil braki**, kopiowanie planu z poprzedniego miesiąca, przenoszenie środków, zaległości
 - **Transakcje** — wydatek, przychód (→ Do rozdzielenia), transfer między kontami, flaga uzgodnienia (C/U), podział równo lub własnymi kwotami
 - **Przepływy (cashflow)** — wpływy vs wydatki tydzień/miesiąc (plan vs fakt), kalendarz rachunków, czy plan jest zasilony, prognoza „kiedy ciasno”, tempo wydatków, horyzont 30/60/90 dni
 - **Konta** — saldo robocze vs uzgodnione, konta w budżecie vs śledzone, korekta/uzgodnienie, **usuwanie** (kosz + potwierdzenie)
@@ -142,10 +143,18 @@ Nie tworzymy osobnej koperty „Bez kategorii” — `NULL` to istniejący inbox
 - **PSD2 AIS** — punkt rozszerzenia `/api/bank/sync` (501). Żywe połączenie wymaga agregatora i zgody banku — bez scrapowania
 - **Skanowanie paragonów** — kamera PWA + OCR + AI; FAB na telefonie i skróty manifestu
 - **Oszczędności** — cele, postęp, wpłata z Do rozdzielenia, fundusz awaryjny, co-by-było-gdyby
-- **Przegląd** — rytuał tygodnia, stopa oszczędności, wycieki, tempo celów, treemap (`/review`)
-- **Raporty** — wykresy, treemap grup, PDF, przełączanie miesiąca
+- **Przegląd tygodnia** — rytuał tygodnia, stopa oszczędności, wycieki, tempo celów, struktura wydatków (`/review`)
+- **Raporty** — KPI miesiąca, struktura wydatków wg grup, plan vs wykonanie, tempo wydatków w miesiącu, trend 6 miesięcy, wydatki wg kategorii i domowników, PDF
+- **Kategorie i podkategorie (`/categories`)** — grupy, koperty, ikony, kolejność; to samo, co w Konfiguracji, ale jako osobna strona
 - **Kopia zapasowa** — eksport JSON z Ustawień (`GET /api/backup`), bez restore
 - **PWA** — instalacja na telefonie, skróty: dodaj wydatek / skanuj / przegląd
+
+## UI i wykresy
+
+- Stały granatowy sidebar z grupami **Przegląd / Operacje / Majątek / Ustawienia** (`src/lib/navigation.ts` — jedna lista zasila sidebar, szufladę mobilną i dolny pasek).
+- Karty KPI z kolorową krawędzią (`StatCard`), nagłówki stron (`PageHeader`), podpowiedzi „?” (`HelpTip`) i rozwijane „Jak to czytać?” (`Explainer`) — każda strona tłumaczy, skąd biorą się liczby.
+- Wykresy w `src/components/charts/`: wspólna paleta (`chart-theme.ts`, 8 kolorów sprawdzonych pod kątem daltonizmu i kontrastu w jasnym i ciemnym trybie), donut, słupki miesięczne, plan vs wykonanie, trend, paski realizacji. Każdy wykres ma przełącznik na widok tabeli.
+- Nazwa i podtytuł marki w jednym miejscu: `src/lib/brand.ts`.
 
 ## Testy
 
@@ -163,8 +172,10 @@ Silnik pieniędzy: `src/lib/budget.test.ts`, `savings.test.ts`, `splits.test.ts`
 src/
   app/           # Strony i API routes
   components/    # Komponenty UI
+  components/charts/  # Wykresy (Recharts) + motyw kolorów
+  components/layout/  # Sidebar, TopBar, szuflada mobilna, logo
   hooks/         # React Query hooks
-  lib/           # Silnik budżetu YNAB, cashflow, oszczędności, analityka, Supabase, OCR
+  lib/           # Silnik budżetu YNAB, cashflow, oszczędności, analityka, raport roczny, Supabase, OCR
   providers/     # Context providers
 supabase/
   migrations/    # Schemat bazy + RLS

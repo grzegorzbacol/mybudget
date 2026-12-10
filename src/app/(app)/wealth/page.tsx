@@ -3,16 +3,13 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/PageHeader";
+import { StatCard } from "@/components/StatCard";
+import { Explainer } from "@/components/Explainer";
+import { CHART_COLORS, ChartCard, DonutChart, TrendChart } from "@/components/charts";
+import { Landmark, Scale, TrendingDown, TrendingUp } from "lucide-react";
+import { formatDateShort } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -79,6 +76,17 @@ export default function WealthPage() {
   const history = netWorthHistory(accounts ?? [], transactions ?? []);
   const assets = (accounts ?? []).filter((a) => !isLiabilityType(a.type));
   const debts = (accounts ?? []).filter((a) => isLiabilityType(a.type));
+  const assetsByType = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const account of truthfulAccounts) {
+      if (isLiabilityType(account.type)) continue;
+      const value = displayBalance(account);
+      if (value <= 0) continue;
+      const label = ACCOUNT_TYPE_META[account.type]?.label ?? account.type;
+      map.set(label, (map.get(label) ?? 0) + value);
+    }
+    return Array.from(map.entries()).map(([name, value]) => ({ name, value }));
+  }, [truthfulAccounts]);
 
   const updateValue = useMutation({
     mutationFn: async ({ account, value }: { account: Account; value: number }) => {
@@ -115,7 +123,7 @@ export default function WealthPage() {
     <button
       type="button"
       key={account.id}
-      className="flex w-full justify-between rounded border px-3 py-2 text-left text-sm hover:bg-muted/40"
+      className="flex w-full justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40"
       onClick={() => {
         setEditAccount(shown);
         setNewValue(String(Math.abs(Number(shown.balance))));
@@ -128,7 +136,7 @@ export default function WealthPage() {
           {isOnBudget(account) ? " · w budżecie" : " · śledzone"}
         </span>
       </span>
-      <span className={cn("font-medium", liability && "text-destructive")}>
+      <span className={cn("tnum font-medium", liability && "text-destructive")}>
         {formatCurrency(Math.abs(displayBalance(shown)))}
       </span>
     </button>
@@ -141,7 +149,7 @@ export default function WealthPage() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">{title}</CardTitle>
+          <CardTitle>{title}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {list.length === 0 && (
@@ -170,8 +178,8 @@ export default function WealthPage() {
 
   if (accountsLoading || !familyData) {
     return (
-      <div className="space-y-4" role="status" aria-busy="true">
-        <h1 className="text-2xl font-bold">Majątek</h1>
+      <div className="space-y-5" role="status" aria-busy="true">
+        <PageHeader eyebrow="Majątek" title="Wartość netto" />
         <div className="grid gap-3 sm:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-24 animate-pulse rounded-lg border bg-muted/40" />
@@ -184,8 +192,8 @@ export default function WealthPage() {
 
   if (accountsError) {
     return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Majątek</h1>
+      <div className="space-y-5">
+        <PageHeader eyebrow="Majątek" title="Wartość netto" />
         <div className="rounded-lg border border-destructive/40 p-4 text-sm">
           Nie udało się wczytać kont.{" "}
           <button
@@ -200,70 +208,114 @@ export default function WealthPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold">Majątek</h1>
-          <p className="text-sm text-muted-foreground">
-            Cały majątek = aktywa − zobowiązania. Konta w budżecie zasilają koperty; reszta jest śledzona ręcznie.
-          </p>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/accounts">Dodaj konto</Link>
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Majątek"
+        title="Wartość netto"
+        description="Cały majątek = aktywa − zobowiązania. Konta w budżecie zasilają koperty; resztę (mieszkanie, auto, inwestycje, kredyty) śledzisz ręcznie."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/accounts">
+              <Landmark className="h-4 w-4" />
+              Dodaj konto
+            </Link>
+          </Button>
+        }
+      />
+
+      <Explainer title="Jak to czytać?">
+        <p>
+          <strong>Aktywa</strong> to wszystko, co masz: konta, gotówka, mieszkanie, auto, inwestycje.{" "}
+          <strong>Zobowiązania</strong> to to, co jesteś winien: karty kredytowe, kredyty, hipoteka.{" "}
+          <strong>Wartość netto</strong> = aktywa − zobowiązania.
+        </p>
+        <p>
+          Konta <strong>w budżecie</strong> zasilają koperty i Do rozdzielenia. Konta <strong>śledzone</strong> są poza
+          budżetem — liczą się tylko do majątku. Kliknij pozycję, żeby wpisać aktualną wartość; różnica zapisze się jako korekta.
+        </p>
+      </Explainer>
 
       <StatusStrip />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Wartość netto</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{formatCurrency(totals.netWorth)}</p>
-            <p className="text-xs text-muted-foreground">
-              W budżecie {formatCurrency(totals.onBudget.netWorth)} · śledzone {formatCurrency(totals.tracking.netWorth)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Aktywa</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-bold text-success">{formatCurrency(totals.assets)}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Zobowiązania</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-bold">{formatCurrency(totals.liabilities)}</CardContent>
-        </Card>
+        <StatCard
+          label="Wartość netto"
+          value={formatCurrency(totals.netWorth)}
+          tone={totals.netWorth >= 0 ? "info" : "negative"}
+          icon={Scale}
+          hint={`W budżecie ${formatCurrency(totals.onBudget.netWorth)} · śledzone ${formatCurrency(totals.tracking.netWorth)}`}
+          help="Aktywa minus zobowiązania, łącznie konta w budżecie i śledzone. To cały majątek, nie tylko to, co jest w kopertach."
+          valueClassName={totals.netWorth < 0 ? "text-destructive" : undefined}
+        />
+        <StatCard
+          label="Aktywa"
+          value={formatCurrency(totals.assets)}
+          tone="positive"
+          icon={TrendingUp}
+          hint="Konta, gotówka, nieruchomości, pojazdy, inwestycje."
+          help="Suma wartości wszystkiego, co posiadasz. Salda kart i kredytów nie wchodzą tutaj."
+        />
+        <StatCard
+          label="Zobowiązania"
+          value={formatCurrency(totals.liabilities)}
+          tone={totals.liabilities > 0 ? "negative" : "neutral"}
+          icon={TrendingDown}
+          hint="Karty kredytowe, kredyty, hipoteki, pożyczki."
+          help="Suma zadłużenia (kwota dodatnia). Spłata zmniejsza zobowiązania, a nie wydatki w kopertach."
+        />
       </div>
 
-      {history.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Wartość netto w czasie</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-3 text-sm text-muted-foreground">
-              Aktywa, zobowiązania i wartość netto — łącznie konta w budżecie i śledzone.
-            </p>
-            <ResponsiveContainer width="100%" height={240}>
-              <LineChart data={history}>
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip formatter={(v) => formatCurrency(Number(v))} />
-                <Legend />
-                <Line type="monotone" dataKey="assets" stroke="#16a34a" strokeWidth={2} name="Aktywa" />
-                <Line type="monotone" dataKey="liabilities" stroke="#ef4444" strokeWidth={2} name="Zobowiązania" />
-                <Line type="monotone" dataKey="netWorth" stroke="#6366f1" strokeWidth={2} name="Wartość netto" />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      )}
+      <div className="grid gap-4 lg:grid-cols-5">
+        {history.length > 0 && (
+          <ChartCard
+            className="lg:col-span-3"
+            title="Wartość netto w czasie"
+            description="Aktywa, zobowiązania i wartość netto — łącznie konta w budżecie i śledzone."
+            help="Każdy punkt to stan po zaksięgowanych ruchach w danym miesiącu. Wartość netto rośnie, gdy aktywa rosną szybciej niż zobowiązania."
+            table={{
+              columns: [
+                { key: "date", label: "Data" },
+                { key: "assets", label: "Aktywa", align: "right" },
+                { key: "liabilities", label: "Zobowiązania", align: "right" },
+                { key: "netWorth", label: "Wartość netto", align: "right" },
+              ],
+              rows: history.map((row) => ({
+                date: formatDateShort(row.date),
+                assets: formatCurrency(row.assets),
+                liabilities: formatCurrency(row.liabilities),
+                netWorth: <span className="font-semibold">{formatCurrency(row.netWorth)}</span>,
+              })),
+            }}
+          >
+            <TrendChart
+              data={history.map((row) => ({ ...row, label: formatDateShort(row.date) }))}
+              series={[
+                { key: "netWorth", name: "Wartość netto", color: CHART_COLORS.balance, area: true },
+                { key: "assets", name: "Aktywa", color: CHART_COLORS.income },
+                { key: "liabilities", name: "Zobowiązania", color: CHART_COLORS.expense },
+              ]}
+              height={240}
+            />
+          </ChartCard>
+        )}
+        {assetsByType.length > 0 && (
+          <ChartCard
+            className={history.length > 0 ? "lg:col-span-2" : "lg:col-span-5"}
+            title="Struktura majątku"
+            description="Aktywa według rodzaju konta."
+            help="Jaka część majątku to gotówka na kontach, a jaka nieruchomości, pojazdy czy inwestycje. Zobowiązania nie są tu liczone."
+            table={{
+              columns: [
+                { key: "name", label: "Rodzaj" },
+                { key: "value", label: "Wartość", align: "right" },
+              ],
+              rows: assetsByType.map((row) => ({ name: row.name, value: formatCurrency(row.value) })),
+            }}
+          >
+            <DonutChart data={assetsByType} centerLabel="aktywa" legend="below" height={190} />
+          </ChartCard>
+        )}
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         {section("Aktywa", assets, false)}
