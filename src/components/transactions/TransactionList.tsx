@@ -37,6 +37,7 @@ import {
   useBulkUpdateCategory,
   useBulkDeleteTransactions,
   useApplyCategoryMap,
+  usePairOwnTransfers,
 } from "@/hooks/use-transactions";
 import { isTransferTx } from "@/lib/budget";
 import { suggestedUpdatesForUncategorized } from "@/lib/categorize";
@@ -108,6 +109,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const bulkUpdate = useBulkUpdateCategory();
   const bulkDelete = useBulkDeleteTransactions();
   const applyRules = useApplyCategoryMap();
+  const pairTransfers = usePairOwnTransfers();
   const enterScheduled = useEnterScheduled();
   const { data: familyData } = useFamily();
   const supabase = createClient();
@@ -324,6 +326,18 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         {ruleUpdates.length > 0 && (
           <Button variant="outline" size="sm" onClick={handleApplyRules} disabled={applyRules.isPending}>
             Zastosuj reguły ({ruleUpdates.length})
+          </Button>
+        )}
+        {!accountScoped && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => pairTransfers.mutate()}
+            disabled={pairTransfers.isPending}
+            title="Przelewy między własnymi kontami z wyciągów łączy w jeden transfer, zamiast liczyć je jako wydatek i przychód"
+          >
+            <ArrowLeftRight className="mr-1 h-4 w-4" />
+            {pairTransfers.isPending ? "Parowanie…" : "Sparuj przelewy własne"}
           </Button>
         )}
       </div>

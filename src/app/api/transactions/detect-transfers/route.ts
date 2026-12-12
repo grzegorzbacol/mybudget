@@ -4,17 +4,22 @@ import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { isSchemaLagError } from "@/lib/schema";
 import { findTransferPairs, type TransferScanTx } from "@/lib/transfer-scan";
+import { pairOwnTransfers } from "@/lib/transfer-autopair";
 import { updateTransferRow } from "@/lib/transfer-write";
 
 const SCAN_LIMIT = 4000;
 
-const applySchema = z.object({
-  apply: z.literal(true),
-  pairs: z
-    .array(z.object({ out_id: z.string().uuid(), in_id: z.string().uuid() }))
-    .min(1)
-    .max(200),
-});
+const applySchema = z.union([
+  z.object({
+    apply: z.literal(true),
+    pairs: z
+      .array(z.object({ out_id: z.string().uuid(), in_id: z.string().uuid() }))
+      .min(1)
+      .max(200),
+  }),
+  /** Automat: te same reguły co po synchronizacji banku — bez wskazywania par. */
+  z.object({ auto: z.literal(true) }),
+]);
 
 type Ctx = Extract<Awaited<ReturnType<typeof getAuthContext>>, { supabase: unknown }>;
 
@@ -87,6 +92,12 @@ export async function POST(request: Request) {
   const parsed = applySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Nieprawidłowe dane" }, { status: 400 });
+  }
+
+  if ("auto" in parsed.data) {
+    const auto = await pairOwnTransfers(ctx.supabase as unknown as Parameters<typeof pairOwnTransfers>[0], ctx.family.id);
+    if (auto.paired > 0) invalidateFamilyBudgetCache(ctx.family.id);
+    return NextResponse.json({ converted: auto.paired, errors: auto.errors });
   }
 
   const txRes = await loadScanRows(ctx);

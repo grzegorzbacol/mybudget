@@ -12,15 +12,7 @@ import {
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
 import { buildCrossAccountMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
 import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-write";
-import { isSchemaLagError } from "./schema";
-import {
-  applyTransferAutoPairs,
-  planTransferAutoPairs,
-  transferLegMemo,
-  transferLegPayee,
-  type AutoPairTx,
-} from "./transfer-autopair";
-import { TRANSFER_DATE_SLACK_DAYS } from "./transfer-scan";
+import { loadAccountNames, pairOwnTransfers, transferLegMemo, transferLegPayee } from "./transfer-autopair";
 import { LIDL_PROVIDER } from "./lidl-plus";
 import type { LidlSyncClient } from "./lidl-sync";
 import { loadFamilyStartDate, loadLidlIntegration, pickLidlSyncUser } from "./lidl-sync";
@@ -604,61 +596,6 @@ export function ownAccountsByIban(connections: BankConnection[]): Map<string, st
   return map;
 }
 
-async function loadAccountNames(supabase: BankSyncClient, familyId: string): Promise<Map<string, string>> {
-  const { data } = await supabase.from("accounts").select("id, name").eq("family_id", familyId);
-  const names = new Map<string, string>();
-  for (const row of Array.isArray(data) ? data : []) {
-    const record = row as { id?: unknown; name?: unknown };
-    if (typeof record.id === "string" && typeof record.name === "string") names.set(record.id, record.name);
-  }
-  return names;
-}
-
-const AUTOPAIR_SCAN_LIMIT = 4000;
-
-/** Paruje przelewy własne w całym rejestrze rodziny (do limitu wierszy, od najnowszych). */
-export async function pairOwnTransfers(
-  supabase: BankSyncClient,
-  familyId: string,
-  options: { importedAccountIds: ReadonlySet<string>; accountNames: ReadonlyMap<string, string> }
-): Promise<{ paired: number; errors: string[] }> {
-  const { data, error } = await supabase
-    .from("transactions")
-    .select("id, account_id, date, amount, payee, memo, source, category_id, transfer_id, transfer_account_id")
-    .eq("family_id", familyId)
-    .order("date", { ascending: false })
-    .limit(AUTOPAIR_SCAN_LIMIT);
-  if (error) {
-    // Stary schemat bez kolumn transferu — nie ma czym parować.
-    if (isSchemaLagError(error.message)) return { paired: 0, errors: [] };
-    return { paired: 0, errors: [`Parowanie przelewów własnych: ${error.message}`] };
-  }
-  const rows = (Array.isArray(data) ? data : [])
-    .map((row) => row as Record<string, unknown>)
-    .filter((row) => typeof row.id === "string" && typeof row.account_id === "string" && typeof row.date === "string")
-    .map(
-      (row): AutoPairTx => ({
-        id: row.id as string,
-        account_id: row.account_id as string,
-        date: (row.date as string).slice(0, 10),
-        amount: Number(row.amount),
-        payee: typeof row.payee === "string" ? row.payee : "",
-        memo: typeof row.memo === "string" ? row.memo : null,
-        source: typeof row.source === "string" ? row.source : null,
-        category_id: typeof row.category_id === "string" ? row.category_id : null,
-        transfer_id: typeof row.transfer_id === "string" ? row.transfer_id : null,
-        transfer_account_id: typeof row.transfer_account_id === "string" ? row.transfer_account_id : null,
-      })
-    );
-  const plan = planTransferAutoPairs(rows, {
-    accountNames: options.accountNames,
-    importedAccountIds: options.importedAccountIds,
-    slackDays: TRANSFER_DATE_SLACK_DAYS,
-  });
-  if (plan.pairs.length === 0) return { paired: 0, errors: [] };
-  return applyTransferAutoPairs(supabase, familyId, plan);
-}
-
 export async function syncBankTransactions(options: {
   supabase: BankSyncClient;
   familyId: string;
@@ -1012,10 +949,7 @@ export async function syncBankTransactions(options: {
 
   // Przelewy własne: dwa wiersze z banku (−X na A, +X na B) → jeden transfer.
   // Obejmuje też starszą historię, więc raz naprawia to, co wcześniej weszło jako wydatek + przychód.
-  const pairing = await pairOwnTransfers(supabase, familyId, {
-    importedAccountIds: new Set(mappedAccountIds),
-    accountNames,
-  });
+  const pairing = await pairOwnTransfers(supabase, familyId, { accountNames });
   result.transfersPaired = pairing.paired;
   result.errors.push(...pairing.errors);
 

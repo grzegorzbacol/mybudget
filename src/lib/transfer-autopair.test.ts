@@ -6,7 +6,6 @@ const names = new Map([
   ["mbank", "mBank eKonto"],
   ["cash", "Gotówka"],
 ]);
-const imported = new Set(["bonea", "mbank"]);
 
 function row(partial: Partial<AutoPairTx> & Pick<AutoPairTx, "id" | "account_id" | "amount">): AutoPairTx {
   return { date: "2026-12-10", payee: "X", source: "import", category_id: null, ...partial };
@@ -24,7 +23,7 @@ describe("planTransferAutoPairs", () => {
     });
     const inn = row({ id: "i", account_id: "mbank", amount: 9000, payee: "BONEA GRZEGORZ B", date: "2026-12-11" });
     const other = row({ id: "x", account_id: "mbank", amount: 9000, payee: "Ktoś inny", date: "2026-12-20" });
-    const plan = planTransferAutoPairs([out, inn, other], { accountNames: names, importedAccountIds: imported });
+    const plan = planTransferAutoPairs([out, inn, other], { accountNames: names });
     expect(plan.pairs).toHaveLength(1);
     const [legOut, legIn] = plan.pairs[0]!;
     expect(legOut.id).toBe("o");
@@ -42,23 +41,20 @@ describe("planTransferAutoPairs", () => {
   it("łączy dwie połówki z obu feedów bankowych w jeden transfer_id", () => {
     const out = row({ id: "o", account_id: "bonea", amount: -500, transfer_id: "t-a", transfer_account_id: "mbank" });
     const inn = row({ id: "i", account_id: "mbank", amount: 500, transfer_id: "t-b", transfer_account_id: "bonea" });
-    const plan = planTransferAutoPairs([out, inn], { accountNames: names, importedAccountIds: imported });
+    const plan = planTransferAutoPairs([out, inn], { accountNames: names });
     expect(plan.pairs).toHaveLength(1);
     expect(plan.pairs[0]![0].row.transfer_id).toBe("t-a");
     expect(plan.pairs[0]![1].row.transfer_id).toBe("t-a");
   });
 
-  it("bez IBAN-u paruje tylko importy między kontami bankowymi w oknie 3 dni", () => {
-    const out = row({ id: "o", account_id: "bonea", amount: -9000, payee: "GRZEGORZ BĄCOL" });
-    const inn = row({ id: "i", account_id: "mbank", amount: 9000, payee: "BONEA GRZEGORZ B" });
+  it("bez IBAN-u paruje tylko wiersze z wyciągów (bank, CSV) w oknie 3 dni", () => {
+    const out = row({ id: "o", account_id: "bonea", amount: -9000, payee: "GRZEGORZ BĄCOL", source: "import_csv" });
+    const inn = row({ id: "i", account_id: "mbank", amount: 9000, payee: "BONEA GRZEGORZ B", source: "import_csv" });
     const cashOut = row({ id: "c1", account_id: "cash", amount: -120, source: "manual" });
     const cashIn = row({ id: "c2", account_id: "mbank", amount: 120, payee: "Wpłata" });
     const late = row({ id: "l", account_id: "mbank", amount: 250, date: "2026-12-20" });
     const lateOut = row({ id: "lo", account_id: "bonea", amount: -250, date: "2026-12-10" });
-    const plan = planTransferAutoPairs([out, inn, cashOut, cashIn, late, lateOut], {
-      accountNames: names,
-      importedAccountIds: imported,
-    });
+    const plan = planTransferAutoPairs([out, inn, cashOut, cashIn, late, lateOut], { accountNames: names });
     expect(plan.pairs.map(([a, b]) => [a.id, b.id])).toEqual([["o", "i"]]);
     expect(plan.pairs[0]![0].row).toMatchObject({ payee: "Transfer → mBank eKonto", memo: "GRZEGORZ BĄCOL" });
     expect(plan.pairs[0]![0].revert).toMatchObject({ payee: "GRZEGORZ BĄCOL", transfer_id: null });
@@ -69,7 +65,7 @@ describe("planTransferAutoPairs", () => {
     const done2 = row({ id: "d2", account_id: "mbank", amount: 100, transfer_id: "t", transfer_account_id: "bonea" });
     const corr = row({ id: "k", account_id: "bonea", amount: -300, payee: "Korekta salda" });
     const open = row({ id: "s", account_id: "mbank", amount: 300, payee: "Saldo początkowe" });
-    const plan = planTransferAutoPairs([done1, done2, corr, open], { accountNames: names, importedAccountIds: imported });
+    const plan = planTransferAutoPairs([done1, done2, corr, open], { accountNames: names });
     expect(plan.pairs).toHaveLength(0);
   });
 });

@@ -286,6 +286,35 @@ export function useDeleteTransaction() {
   });
 }
 
+/** Przelewy między własnymi kontami z wyciągów → jeden transfer zamiast wydatku i przychodu. */
+export function usePairOwnTransfers() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/transactions/detect-transfers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ auto: true }),
+      });
+      const data = (await res.json()) as { converted?: number; errors?: string[]; error?: string };
+      if (!res.ok) throw new Error(data.error || "Nie udało się sparować przelewów");
+      return { converted: data.converted ?? 0, errors: data.errors ?? [] };
+    },
+    onSuccess: ({ converted, errors }) => {
+      if (converted > 0) {
+        toast.success(`Sparowano przelewy między własnymi kontami: ${converted}`);
+        queryClient.invalidateQueries();
+      } else {
+        toast.info("Nie znaleziono nowych przelewów własnych do sparowania");
+      }
+      if (errors.length) {
+        toast.warning(`Części par nie udało się zapisać (${errors.length}): ${errors[0]?.slice(0, 160) ?? ""}`);
+      }
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+}
+
 export function useApplyCategoryMap() {
   const queryClient = useQueryClient();
   const supabase = createClient();

@@ -3,6 +3,7 @@ import { isTransferTx } from "./budget";
 import { daysBetween } from "./bank-screenshot-match";
 import type { LidlSyncClient } from "./lidl-sync";
 import { money } from "./money";
+import { isSchemaLagError } from "./schema";
 import { isBalanceAdjustmentTx, isOpeningBalanceTx } from "./opening-balance";
 import { findTransferPairs, TRANSFER_DATE_SLACK_DAYS, type TransferScanTx } from "./transfer-scan";
 import { updateTransferRow } from "./transfer-write";
@@ -13,9 +14,15 @@ import { updateTransferRow } from "./transfer-write";
  * Bez sparowania są liczone raz jako wydatek i raz jako przychód. Tu:
  *  1. noga oznaczona przy imporcie po IBAN-ie (transfer_account_id, bez pary)
  *     szuka drugiej nogi na wskazanym koncie i dostaje wspólny transfer_id,
- *  2. pozostałe przeciwstawne kwoty między kontami bankowymi (oba z importu)
- *     są parowane heurystycznie jak w skanie „Wykryj przelewy”.
+ *  2. pozostałe przeciwstawne kwoty na różnych kontach, oba wiersze z importu
+ *     (bank, CSV/OFX, zrzut ekranu), są parowane heurystycznie jak w skanie
+ *     „Wykryj przelewy” — oba wyciągi widzą obie strony tego samego przelewu.
  */
+
+/** Wiersz z wyciągu (Enable Banking, CSV/OFX, zrzut ekranu) — nie ręczny i nie z paragonu. */
+export function isImportedSource(source: string | null | undefined): boolean {
+  return typeof source === "string" && source.startsWith("import");
+}
 
 export type AutoPairTx = TransferScanTx & { memo?: string | null };
 
@@ -78,13 +85,10 @@ export function planTransferAutoPairs(
   rows: AutoPairTx[],
   options: {
     accountNames?: ReadonlyMap<string, string>;
-    /** Konta zasilane z banku — tylko między nimi działa parowanie bez IBAN-u. */
-    importedAccountIds?: ReadonlySet<string>;
     slackDays?: number;
   } = {}
 ): AutoPairPlan {
   const accountNames = options.accountNames ?? new Map<string, string>();
-  const importedAccountIds = options.importedAccountIds ?? new Set<string>();
   const slackDays = options.slackDays ?? TRANSFER_DATE_SLACK_DAYS;
   const pairs: AutoPairPlan["pairs"] = [];
   const used = new Set<string>();
@@ -125,15 +129,11 @@ export function planTransferAutoPairs(
     ]);
   }
 
-  // 2. Oba wiersze z importu bankowego na kontach zasilanych z banku:
-  //    bank widzi obie strony, więc przeciwstawna kwota w oknie dat to przelew własny.
+  // 2. Oba wiersze z wyciągów: każdy bank widzi swoją stronę, więc przeciwstawna
+  //    kwota na innym koncie w oknie dat to przelew własny. Ręczne wpisy pomijamy —
+  //    gotówka 50 zł tu i 50 zł tam to zwykle dwie różne rzeczy.
   const heuristic = rows.filter(
-    (tx) =>
-      !used.has(tx.id) &&
-      !isTransferTx(tx) &&
-      !isTechnicalRow(tx) &&
-      tx.source === "import" &&
-      importedAccountIds.has(tx.account_id)
+    (tx) => !used.has(tx.id) && !isTransferTx(tx) && !isTechnicalRow(tx) && isImportedSource(tx.source)
   );
   for (const pair of findTransferPairs(heuristic, slackDays)) {
     if (used.has(pair.out.id) || used.has(pair.in.id)) continue;
@@ -192,3 +192,59 @@ export async function applyTransferAutoPairs(
   }
   return { paired, errors };
 }
+
+export async function loadAccountNames(supabase: AutoPairClient, familyId: string): Promise<Map<string, string>> {
+  const { data } = await supabase.from("accounts").select("id, name").eq("family_id", familyId);
+  const names = new Map<string, string>();
+  for (const row of Array.isArray(data) ? data : []) {
+    const record = row as { id?: unknown; name?: unknown };
+    if (typeof record.id === "string" && typeof record.name === "string") names.set(record.id, record.name);
+  }
+  return names;
+}
+
+export const AUTOPAIR_SCAN_LIMIT = 4000;
+
+/** Paruje przelewy własne w całym rejestrze rodziny (do limitu wierszy, od najnowszych). */
+export async function pairOwnTransfers(
+  supabase: AutoPairClient,
+  familyId: string,
+  options: { accountNames?: ReadonlyMap<string, string>; slackDays?: number } = {}
+): Promise<{ paired: number; errors: string[] }> {
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("id, account_id, date, amount, payee, memo, source, category_id, transfer_id, transfer_account_id")
+    .eq("family_id", familyId)
+    .order("date", { ascending: false })
+    .limit(AUTOPAIR_SCAN_LIMIT);
+  if (error) {
+    // Stary schemat bez kolumn transferu — nie ma czym parować.
+    if (isSchemaLagError(error.message)) return { paired: 0, errors: [] };
+    return { paired: 0, errors: [`Parowanie przelewów własnych: ${error.message}`] };
+  }
+  const rows = (Array.isArray(data) ? data : [])
+    .map((row) => row as Record<string, unknown>)
+    .filter((row) => typeof row.id === "string" && typeof row.account_id === "string" && typeof row.date === "string")
+    .map(
+      (row): AutoPairTx => ({
+        id: row.id as string,
+        account_id: row.account_id as string,
+        date: (row.date as string).slice(0, 10),
+        amount: Number(row.amount),
+        payee: typeof row.payee === "string" ? row.payee : "",
+        memo: typeof row.memo === "string" ? row.memo : null,
+        source: typeof row.source === "string" ? row.source : null,
+        category_id: typeof row.category_id === "string" ? row.category_id : null,
+        transfer_id: typeof row.transfer_id === "string" ? row.transfer_id : null,
+        transfer_account_id: typeof row.transfer_account_id === "string" ? row.transfer_account_id : null,
+      })
+    );
+  const accountNames = options.accountNames ?? (await loadAccountNames(supabase, familyId));
+  const plan = planTransferAutoPairs(rows, {
+    accountNames,
+    slackDays: options.slackDays ?? TRANSFER_DATE_SLACK_DAYS,
+  });
+  if (plan.pairs.length === 0) return { paired: 0, errors: [] };
+  return applyTransferAutoPairs(supabase, familyId, plan);
+}
+

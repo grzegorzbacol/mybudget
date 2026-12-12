@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
+import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
+import { pairOwnTransfers } from "@/lib/transfer-autopair";
 import { parseBankFile } from "@/lib/ofx-import";
 import { planImportedPayeeUpdates } from "@/lib/csv-import";
 import { applyPayeeRules, buildPayeeCategoryRules } from "@/lib/categorize";
@@ -138,6 +140,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: created.error }, { status: 500 });
   }
 
+  // Przelew na własne konto jest w obu wyciągach: po imporcie drugiego staje się transferem.
+  const pairing = await pairOwnTransfers(
+    ctx.supabase as unknown as Parameters<typeof pairOwnTransfers>[0],
+    ctx.family.id
+  );
+  if (pairing.paired > 0) invalidateFamilyBudgetCache(ctx.family.id);
+
   await logActivity(ctx.supabase, {
     familyId: ctx.family.id,
     userId: ctx.user.id,
@@ -150,6 +159,7 @@ export async function POST(request: Request) {
       skipped: plan.skipped,
       skipped_before_start: skippedBeforeStart,
       account_id: parsed.data.account_id,
+      transfers_paired: pairing.paired,
     },
     source: "import_csv",
   });
@@ -159,6 +169,7 @@ export async function POST(request: Request) {
     updated,
     skipped: plan.skipped,
     skipped_before_start: skippedBeforeStart,
+    transfers_paired: pairing.paired,
     transactions: created.data,
   });
 }
