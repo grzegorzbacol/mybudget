@@ -7,10 +7,20 @@ import {
   type EbAccount,
   type EnableBankingConfig,
   type PsuHeaders,
+  normalizeIban,
 } from "./enable-banking";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
 import { buildCrossAccountMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
 import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-write";
+import { isSchemaLagError } from "./schema";
+import {
+  applyTransferAutoPairs,
+  planTransferAutoPairs,
+  transferLegMemo,
+  transferLegPayee,
+  type AutoPairTx,
+} from "./transfer-autopair";
+import { TRANSFER_DATE_SLACK_DAYS } from "./transfer-scan";
 import { LIDL_PROVIDER } from "./lidl-plus";
 import type { LidlSyncClient } from "./lidl-sync";
 import { loadFamilyStartDate, loadLidlIntegration, pickLidlSyncUser } from "./lidl-sync";
@@ -240,6 +250,8 @@ export type BankSyncResult = {
   confirmed: number;
   /** Blokady zwolnione przez bank bez zaksięgowania — usunięte z budżetu. */
   released: number;
+  /** Przelewy między własnymi kontami sparowane w transfer (nie liczą się jako wydatek + przychód). */
+  transfersPaired: number;
   errors: string[];
   accountsSynced: number;
 };
@@ -578,6 +590,75 @@ export function describeFetchError(error: unknown): string {
   return error instanceof Error ? error.message : "błąd pobierania";
 }
 
+/** IBAN → konto MyBudget dla wszystkich zmapowanych kont ze wszystkich połączeń. */
+export function ownAccountsByIban(connections: BankConnection[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const connection of connections) {
+    const accountMap = connection.account_map ?? {};
+    for (const account of connection.accounts ?? []) {
+      const iban = normalizeIban(account.iban);
+      const accountId = accountMap[account.uid];
+      if (iban && accountId) map.set(iban, accountId);
+    }
+  }
+  return map;
+}
+
+async function loadAccountNames(supabase: BankSyncClient, familyId: string): Promise<Map<string, string>> {
+  const { data } = await supabase.from("accounts").select("id, name").eq("family_id", familyId);
+  const names = new Map<string, string>();
+  for (const row of Array.isArray(data) ? data : []) {
+    const record = row as { id?: unknown; name?: unknown };
+    if (typeof record.id === "string" && typeof record.name === "string") names.set(record.id, record.name);
+  }
+  return names;
+}
+
+const AUTOPAIR_SCAN_LIMIT = 4000;
+
+/** Paruje przelewy własne w całym rejestrze rodziny (do limitu wierszy, od najnowszych). */
+export async function pairOwnTransfers(
+  supabase: BankSyncClient,
+  familyId: string,
+  options: { importedAccountIds: ReadonlySet<string>; accountNames: ReadonlyMap<string, string> }
+): Promise<{ paired: number; errors: string[] }> {
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("id, account_id, date, amount, payee, memo, source, category_id, transfer_id, transfer_account_id")
+    .eq("family_id", familyId)
+    .order("date", { ascending: false })
+    .limit(AUTOPAIR_SCAN_LIMIT);
+  if (error) {
+    // Stary schemat bez kolumn transferu — nie ma czym parować.
+    if (isSchemaLagError(error.message)) return { paired: 0, errors: [] };
+    return { paired: 0, errors: [`Parowanie przelewów własnych: ${error.message}`] };
+  }
+  const rows = (Array.isArray(data) ? data : [])
+    .map((row) => row as Record<string, unknown>)
+    .filter((row) => typeof row.id === "string" && typeof row.account_id === "string" && typeof row.date === "string")
+    .map(
+      (row): AutoPairTx => ({
+        id: row.id as string,
+        account_id: row.account_id as string,
+        date: (row.date as string).slice(0, 10),
+        amount: Number(row.amount),
+        payee: typeof row.payee === "string" ? row.payee : "",
+        memo: typeof row.memo === "string" ? row.memo : null,
+        source: typeof row.source === "string" ? row.source : null,
+        category_id: typeof row.category_id === "string" ? row.category_id : null,
+        transfer_id: typeof row.transfer_id === "string" ? row.transfer_id : null,
+        transfer_account_id: typeof row.transfer_account_id === "string" ? row.transfer_account_id : null,
+      })
+    );
+  const plan = planTransferAutoPairs(rows, {
+    accountNames: options.accountNames,
+    importedAccountIds: options.importedAccountIds,
+    slackDays: TRANSFER_DATE_SLACK_DAYS,
+  });
+  if (plan.pairs.length === 0) return { paired: 0, errors: [] };
+  return applyTransferAutoPairs(supabase, familyId, plan);
+}
+
 export async function syncBankTransactions(options: {
   supabase: BankSyncClient;
   familyId: string;
@@ -633,10 +714,13 @@ export async function syncBankTransactions(options: {
     pending: 0,
     confirmed: 0,
     released: 0,
+    transfersPaired: 0,
     errors: [],
     accountsSynced: 0,
   };
   const payeeRules = await loadPayeeRules(supabase, familyId);
+  const ibanToAccount = ownAccountsByIban(syncable);
+  const accountNames = await loadAccountNames(supabase, familyId);
   const mappedAccountIds = Array.from(
     new Set(syncable.flatMap((connection) => Object.values(connection.account_map ?? {})))
   );
@@ -791,8 +875,11 @@ export async function syncBankTransactions(options: {
           }
         }
         try {
-          const categoryId = tx.amount < 0 ? suggestCategoryForPayee(tx.payee, payeeRules) : null;
-          const payload = {
+          const ownTarget = tx.counterpartyIban ? ibanToAccount.get(tx.counterpartyIban) : undefined;
+          const ownTransfer = ownTarget && ownTarget !== accountId ? ownTarget : null;
+          const categoryId =
+            tx.amount < 0 && !ownTransfer ? suggestCategoryForPayee(tx.payee, payeeRules) : null;
+          const payload: Record<string, unknown> = {
             account_id: accountId,
             category_id: categoryId,
             amount: tx.amount,
@@ -805,6 +892,14 @@ export async function syncBankTransactions(options: {
             added_by: userId,
             paid_by: userId,
           };
+          if (ownTransfer) {
+            // Druga strona to własne konto (IBAN z mapy połączeń): od razu noga transferu.
+            // Drugą nogę (z feedu tamtego konta) dopina przebieg parujący po imporcie.
+            payload.transfer_account_id = ownTransfer;
+            payload.transfer_id = randomUUID();
+            payload.payee = transferLegPayee(tx.amount, accountNames.get(ownTransfer));
+            payload.memo = transferLegMemo({ payee: tx.payee, memo: tx.memo });
+          }
           const inserted = await insertRowWithSchemaRepair(
             async (row) => {
               const once = await supabase.from("transactions").insert(row).select("id").single();
@@ -914,6 +1009,15 @@ export async function syncBankTransactions(options: {
       }
     }
   }
+
+  // Przelewy własne: dwa wiersze z banku (−X na A, +X na B) → jeden transfer.
+  // Obejmuje też starszą historię, więc raz naprawia to, co wcześniej weszło jako wydatek + przychód.
+  const pairing = await pairOwnTransfers(supabase, familyId, {
+    importedAccountIds: new Set(mappedAccountIds),
+    accountNames,
+  });
+  result.transfersPaired = pairing.paired;
+  result.errors.push(...pairing.errors);
 
   // Weryfikacja gotówki tylko przy pełnym pokryciu: każde połączenie aktywne
   // i zmapowane, żadne konto nie odmówiło. Inaczej brak kopii w banku niczego

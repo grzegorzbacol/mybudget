@@ -79,6 +79,7 @@ export async function POST(request: Request) {
         pending: result.pending,
         confirmed: result.confirmed,
         released: result.released,
+        transfersPaired: result.transfersPaired ?? 0,
         errors: result.errors ?? [],
       },
       source: "bank_sync",
@@ -96,14 +97,17 @@ function hasBankSyncChanges(result: BankSyncResult): boolean {
     result.flaggedCash > 0 ||
     result.pending > 0 ||
     result.confirmed > 0 ||
-    result.released > 0
+    result.released > 0 ||
+    result.transfersPaired > 0
   );
 }
 
 function pendingSummary(result: BankSyncResult): string {
   return `${result.pending ? `, dodano ${result.pending} blokad` : ""}${
     result.confirmed ? `, zaksięgowano ${result.confirmed} blokad` : ""
-  }${result.released ? `, usunięto ${result.released} zwolnionych blokad` : ""}`;
+  }${result.released ? `, usunięto ${result.released} zwolnionych blokad` : ""}${
+    result.transfersPaired ? `, sparowano ${result.transfersPaired} przelewów własnych` : ""
+  }`;
 }
 
 async function readBody(request: Request): Promise<{ staleHours?: unknown }> {
@@ -155,6 +159,7 @@ async function cronSync() {
           pending: family.result.pending,
           confirmed: family.result.confirmed,
           released: family.result.released,
+          transfersPaired: family.result.transfersPaired ?? 0,
           errors: family.result.errors,
         },
         source: "bank_sync",

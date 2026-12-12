@@ -331,6 +331,8 @@ export type EbTransaction = {
   booked: boolean;
   /** Blokada / autoryzacja czekająca na zaksięgowanie (status PDNG lub HOLD). */
   pending: boolean;
+  /** IBAN drugiej strony (znormalizowany) — pozwala rozpoznać przelew na własne konto. */
+  counterpartyIban: string | null;
 };
 
 type RawTransaction = {
@@ -343,9 +345,28 @@ type RawTransaction = {
   transaction_date?: unknown;
   creditor?: unknown;
   debtor?: unknown;
+  creditor_account?: unknown;
+  debtor_account?: unknown;
   remittance_information?: unknown;
   note?: unknown;
 };
+
+/** IBAN bez spacji, wielkimi literami — tak samo po stronie banku i w mapie kont. */
+export function normalizeIban(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const compact = raw.replace(/\s+/g, "").toUpperCase();
+  return /^[A-Z]{2}[0-9A-Z]{10,32}$/.test(compact) ? compact : null;
+}
+
+function partyIban(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as { iban?: unknown; other?: unknown };
+  const direct = normalizeIban(record.iban);
+  if (direct) return direct;
+  // STET: identyfikator inny niż IBAN siedzi w other.identification — też bywa IBAN-em.
+  const other = record.other && typeof record.other === "object" ? (record.other as { identification?: unknown }) : null;
+  return normalizeIban(other?.identification);
+}
 
 function partyName(raw: unknown): string | null {
   if (!raw || typeof raw !== "object") return null;
@@ -402,6 +423,7 @@ export function parseEbTransaction(raw: unknown, fallbackPayee = "Bank"): EbTran
 
   const memo = remittanceText(row.remittance_information) ?? (typeof row.note === "string" ? row.note.trim() || null : null);
   const counterparty = signed < 0 ? partyName(row.creditor) : partyName(row.debtor);
+  const counterpartyIban = signed < 0 ? partyIban(row.creditor_account) : partyIban(row.debtor_account);
   const payee = counterparty ?? memo?.slice(0, 80) ?? fallbackPayee;
 
   const status = typeof row.status === "string" ? row.status : "BOOK";
@@ -421,6 +443,7 @@ export function parseEbTransaction(raw: unknown, fallbackPayee = "Bank"): EbTran
     memo: memo ? memo.slice(0, 500) : null,
     booked: status === "BOOK",
     pending: status === "PDNG" || status === "HOLD",
+    counterpartyIban,
   };
 }
 

@@ -5,7 +5,15 @@ import { useQueryClient } from "@tanstack/react-query";
 
 const STALE_HOURS = 20;
 /** Liczniki odpowiedzi, które oznaczają zmianę danych w rejestrze. */
-const CHANGE_COUNTERS = ["imported", "reassigned", "flaggedCash", "pending", "confirmed", "released"] as const;
+const CHANGE_COUNTERS = [
+  "imported",
+  "reassigned",
+  "flaggedCash",
+  "pending",
+  "confirmed",
+  "released",
+  "transfersPaired",
+] as const;
 
 // Jedno wywołanie na załadowanie aplikacji (guard modułowy chroni też przed
 // podwójnym mountem StrictMode) — serwer pomija, gdy last_sync_at jest świeży.

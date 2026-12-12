@@ -232,17 +232,20 @@ describe("syncBankTransactions — blokady", () => {
   type Row = Record<string, unknown>;
 
   /** Pamięciowa baza: tylko tabele i filtry, których używa synchronizacja banku. */
-  function makeStore(seed: { transactions?: Row[]; receipts?: Row[] } = {}) {
+  function makeStore(seed: { transactions?: Row[]; receipts?: Row[]; connections?: Row[]; accounts?: Row[] } = {}) {
     const tables: Record<string, Row[]> = {
       transactions: (seed.transactions ?? []).map((row) => ({ ...row })),
       imported_receipts: (seed.receipts ?? []).map((row) => ({ ...row })),
+      accounts: (seed.accounts ?? []).map((row) => ({ ...row })),
       family_integrations: [
         {
           family_id: "fam",
           provider: "enable_banking",
           last_sync_at: "2026-12-09T12:00:00Z",
           credentials: {
-            connections: [{ id: "c1", aspsp_name: "mBank", session_id: "s1", account_map: { "uid-1": "acc-mbank" } }],
+            connections: seed.connections ?? [
+              { id: "c1", aspsp_name: "mBank", session_id: "s1", account_map: { "uid-1": "acc-mbank" } },
+            ],
           },
         },
       ],
@@ -270,7 +273,7 @@ describe("syncBankTransactions — blokady", () => {
       const hit = rows.filter((row) => matches(row, desc));
       if (desc.op === "update") {
         hit.forEach((row) => Object.assign(row, desc.payload as Row));
-        return { data: null, error: null };
+        return { data: hit[0] ?? null, error: null };
       }
       if (desc.op === "delete") {
         tables[desc.table] = rows.filter((row) => !hit.includes(row));
@@ -354,3 +357,167 @@ describe("syncBankTransactions — blokady", () => {
     expect(transfer.tables.imported_receipts[0]).toMatchObject({ external_id: "c1:pdngdone:ref-hold" });
   });
 });
+
+describe("syncBankTransactions — przelewy własne", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const config = { appId: "app-1", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
+  const now = new Date("2026-12-10T12:00:00Z");
+  type Row = Record<string, unknown>;
+  const IBAN_MBANK = "PL11114020040000300201355387";
+  const IBAN_BONEA = "PL22109010140000071219812874";
+
+  const twoAccounts: Row[] = [
+    {
+      id: "c1",
+      aspsp_name: "mBank",
+      session_id: "s1",
+      accounts: [
+        { uid: "uid-1", iban: IBAN_MBANK, name: "eKonto", currency: "PLN" },
+        { uid: "uid-2", iban: IBAN_BONEA, name: "BONEA", currency: "PLN" },
+      ],
+      account_map: { "uid-1": "acc-mbank", "uid-2": "acc-bonea" },
+    },
+  ];
+  const accounts: Row[] = [
+    { id: "acc-mbank", family_id: "fam", name: "mBank eKonto" },
+    { id: "acc-bonea", family_id: "fam", name: "BONEA" },
+  ];
+
+  function makeStore(seed: { transactions?: Row[]; receipts?: Row[] } = {}) {
+    const tables: Record<string, Row[]> = {
+      transactions: (seed.transactions ?? []).map((row) => ({ ...row })),
+      imported_receipts: (seed.receipts ?? []).map((row) => ({ ...row })),
+      accounts: accounts.map((row) => ({ ...row })),
+      family_integrations: [
+        {
+          family_id: "fam",
+          provider: "enable_banking",
+          last_sync_at: "2026-12-09T12:00:00Z",
+          credentials: { connections: twoAccounts },
+        },
+      ],
+      families: [{ id: "fam", start_date: null }],
+    };
+    let seq = 0;
+    const matches = (row: Row, desc: Desc) =>
+      desc.filters.every(({ method, args }) => {
+        const [column, a, b] = args as [string, unknown, unknown];
+        const value = row[column];
+        if (method === "eq") return value === a;
+        if (method === "in") return (a as unknown[]).includes(value);
+        if (method === "gte") return String(value) >= String(a);
+        if (method === "like") return String(value).startsWith(String(a).replace(/%$/, ""));
+        if (method === "not") return a === "is" ? value != null : value !== b;
+        return true;
+      });
+    const client = makeFakeClient((desc) => {
+      const rows = (tables[desc.table] ??= []);
+      if (desc.op === "insert") {
+        const row = { id: `new-${(seq += 1)}`, ...(desc.payload as Row) };
+        rows.push(row);
+        return { data: row, error: null };
+      }
+      const hit = rows.filter((row) => matches(row, desc));
+      if (desc.op === "update") {
+        hit.forEach((row) => Object.assign(row, desc.payload as Row));
+        return { data: hit[0] ?? null, error: null };
+      }
+      if (desc.op === "delete") {
+        tables[desc.table] = rows.filter((row) => !hit.includes(row));
+        return { data: null, error: null };
+      }
+      const single = desc.table === "family_integrations" || desc.table === "families";
+      return { data: single ? (hit[0] ?? null) : hit, error: null };
+    });
+    return { client, tables };
+  }
+
+  /** Bank oddaje inny zestaw transakcji dla każdego konta (uid w ścieżce). */
+  const bankByAccount = (byUid: Record<string, Row[]>): typeof fetch =>
+    async (input) => {
+      const url = String(typeof input === "string" ? input : (input as Request).url);
+      const uid = Object.keys(byUid).find((key) => url.includes(`/accounts/${key}/`)) ?? "";
+      return new Response(JSON.stringify({ transactions: byUid[uid] ?? [] }), { status: 200 });
+    };
+  const run = (client: BankSyncClient, fetchImpl: typeof fetch) =>
+    syncBankTransactions({ supabase: client, familyId: "fam", userId: "user-1", config, fetchImpl, now });
+
+  const outgoing: Row = {
+    entry_reference: "ref-out",
+    transaction_amount: { amount: "9000.00", currency: "PLN" },
+    credit_debit_indicator: "DBIT",
+    status: "BOOK",
+    transaction_date: "2026-12-10",
+    creditor: { name: "GRZEGORZ BĄCOL" },
+    creditor_account: { iban: IBAN_MBANK },
+  };
+  const incoming: Row = {
+    entry_reference: "ref-in",
+    transaction_amount: { amount: "9000.00", currency: "PLN" },
+    credit_debit_indicator: "CRDT",
+    status: "BOOK",
+    transaction_date: "2026-12-10",
+    debtor: { name: "BONEA GRZEGORZ BĄCOL" },
+    debtor_account: { iban: IBAN_BONEA },
+  };
+
+  it("przelew między własnymi kontami wchodzi jako jeden transfer, nie wydatek + przychód", async () => {
+    const { client, tables } = makeStore();
+    const result = await run(client, bankByAccount({ "uid-1": [incoming], "uid-2": [outgoing] }));
+    expect("error" in result).toBe(false);
+    if ("error" in result) return;
+    expect(result.imported).toBe(2);
+    expect(result.transfersPaired).toBe(1);
+    expect(result.errors).toEqual([]);
+
+    const legs = tables.transactions;
+    expect(legs).toHaveLength(2);
+    const out = legs.find((row) => row.account_id === "acc-bonea")!;
+    const inn = legs.find((row) => row.account_id === "acc-mbank")!;
+    expect(out).toMatchObject({
+      amount: -9000,
+      transfer_account_id: "acc-mbank",
+      category_id: null,
+      payee: "Transfer → mBank eKonto",
+      memo: "GRZEGORZ BĄCOL",
+    });
+    expect(inn).toMatchObject({ amount: 9000, transfer_account_id: "acc-bonea", payee: "Transfer ← BONEA" });
+    expect(out.transfer_id).toBeTruthy();
+    expect(inn.transfer_id).toBe(out.transfer_id);
+  });
+
+  it("naprawia starą historię: dwa luźne wiersze z importu stają się transferem", async () => {
+    const { client, tables } = makeStore({
+      transactions: [
+        { id: "old-out", family_id: "fam", account_id: "acc-bonea", date: "2026-11-02", amount: -2500, payee: "GRZEGORZ BĄCOL", source: "import", category_id: "cat-x" },
+        { id: "old-in", family_id: "fam", account_id: "acc-mbank", date: "2026-11-03", amount: 2500, payee: "BONEA GRZEGORZ B", source: "import", category_id: null },
+        { id: "salary", family_id: "fam", account_id: "acc-mbank", date: "2026-11-10", amount: 8000, payee: "Pracodawca", source: "import", category_id: null },
+      ],
+    });
+    const result = await run(client, bankByAccount({}));
+    if ("error" in result) throw new Error(result.error);
+    expect(result.transfersPaired).toBe(1);
+    const byId = new Map(tables.transactions.map((row) => [row.id, row]));
+    expect(byId.get("old-out")).toMatchObject({ transfer_account_id: "acc-mbank", category_id: null, payee: "Transfer → mBank eKonto" });
+    expect(byId.get("old-in")).toMatchObject({ transfer_account_id: "acc-bonea", payee: "Transfer ← BONEA" });
+    expect(byId.get("old-in")!.transfer_id).toBe(byId.get("old-out")!.transfer_id);
+    expect(byId.get("salary")!.payee).toBe("Pracodawca");
+    expect(byId.get("salary")!.transfer_id).toBeUndefined();
+  });
+
+  it("druga noga z późniejszego biegu dopina się do nogi oznaczonej po IBAN-ie", async () => {
+    const { client, tables } = makeStore();
+    const first = await run(client, bankByAccount({ "uid-2": [outgoing] }));
+    if ("error" in first) throw new Error(first.error);
+    expect(first.transfersPaired).toBe(0);
+    expect(tables.transactions[0]).toMatchObject({ transfer_account_id: "acc-mbank", payee: "Transfer → mBank eKonto" });
+    const halfId = tables.transactions[0]!.transfer_id;
+
+    const second = await run(client, bankByAccount({ "uid-1": [incoming] }));
+    if ("error" in second) throw new Error(second.error);
+    expect(second.transfersPaired).toBe(1);
+    expect(tables.transactions).toHaveLength(2);
+    expect(tables.transactions[1]).toMatchObject({ transfer_id: halfId, transfer_account_id: "acc-bonea" });
+  });
+});
+

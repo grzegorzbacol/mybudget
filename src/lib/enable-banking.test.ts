@@ -119,6 +119,20 @@ describe("parseEbTransaction", () => {
     expect(tx?.payee).toBe("Pracodawca Sp. z o.o.");
   });
 
+  it("zapamiętuje IBAN drugiej strony (creditor przy obciążeniu, debtor przy uznaniu)", () => {
+    const debit = parseEbTransaction({ ...base, creditor_account: { iban: "pl61 1090 1014 0000 0712 1981 2874" } });
+    expect(debit?.counterpartyIban).toBe("PL61109010140000071219812874");
+    const credit = parseEbTransaction({
+      ...base,
+      credit_debit_indicator: "CRDT",
+      debtor: { name: "BONEA" },
+      debtor_account: { iban: "PL61109010140000071219812874" },
+      creditor_account: { iban: "PL00000000000000000000000000" },
+    });
+    expect(credit?.counterpartyIban).toBe("PL61109010140000071219812874");
+    expect(parseEbTransaction(base)?.counterpartyIban).toBeNull();
+  });
+
   it("bez entry_reference liczy stabilny hash", () => {
     const a = parseEbTransaction({ ...base, entry_reference: undefined });
     const b = parseEbTransaction({ ...base, entry_reference: "  " });

@@ -201,11 +201,12 @@ export function BankIntegrationSettings() {
       pending?: number;
       confirmed?: number;
       released?: number;
+      transfersPaired?: number;
       errors: string[];
     }) => {
       if (data.imported > 0) {
         toast.success(`Zaimportowano ${data.imported} transakcji z banku`);
-      } else if (!data.pending && !data.confirmed && !data.released) {
+      } else if (!data.pending && !data.confirmed && !data.released && !data.transfersPaired) {
         toast.info("Brak nowych transakcji w banku");
       }
       if (data.pending) {
@@ -216,6 +217,9 @@ export function BankIntegrationSettings() {
       }
       if (data.released) {
         toast.info(`Usunięto blokady zwolnione przez bank: ${data.released}`);
+      }
+      if (data.transfersPaired) {
+        toast.success(`Sparowano przelewy między własnymi kontami: ${data.transfersPaired}`);
       }
       if (data.duplicates) {
         toast.info(`Pominięto ${data.duplicates} płatności, które są już w budżecie jako paragony (np. Lidl)`);
