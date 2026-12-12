@@ -221,7 +221,15 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
 
   const planSummary = useMemo(() => plannedTotals(planned, accounts ?? []), [planned, accounts]);
 
-  const accountSummary = useMemo(() => accountActivitySummary(visible), [visible]);
+  const accountSummary = useMemo(
+    () =>
+      accountActivitySummary(visible, {
+        accounts: accounts ?? [],
+        categories: categories ?? [],
+        accountScoped,
+      }),
+    [visible, accounts, categories, accountScoped]
+  );
 
   const allVisibleSelected = visible.length > 0 && visible.every((t) => selected.has(t.id));
   const someVisibleSelected = visible.some((t) => selected.has(t.id));
@@ -352,7 +360,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                 ? accountSummary.transferIn !== 0 || accountSummary.transferOut !== 0
                   ? `Z transferami: ${formatCurrency(accountSummary.transferOut)} / ${formatCurrency(accountSummary.transferIn)}`
                   : "Wpływy minus wydatki na tym koncie"
-                : "Widoczne wiersze, bez transferów"
+                : "Konta budżetowe, bez transferów i korekt salda — jak w Przepływach"
             }
           />
         </div>

@@ -1,8 +1,15 @@
-import { isIncomeCategoryName, isTransferTx } from "@/lib/budget";
+import {
+  contributionToSpending,
+  isIncomeCategoryName,
+  isIncomeToReadyToAssign,
+  isOnBudgetCashTx,
+  isTransferTx,
+} from "@/lib/budget";
 import { getMonthLabel } from "@/lib/format";
 import { isValidYearMonth, parseYearMonthFromDate } from "@/lib/money";
 import { isBalanceAdjustmentTx, isOpeningBalanceTx } from "@/lib/opening-balance";
-import type { Account, Transaction } from "@/lib/types";
+import { money } from "@/lib/money";
+import type { Account, BudgetCategory, Transaction } from "@/lib/types";
 
 export const ALL_ACCOUNTS_FILTER = "all";
 export const ALL_MONTHS_PERIOD = "all";
@@ -209,30 +216,72 @@ export function groupTransactionsByMonth<T extends LedgerTx>(transactions: T[]):
   return groups;
 }
 
-export function accountActivitySummary<T extends LedgerTx>(transactions: T[]) {
+export type ActivitySummaryOptions = {
+  accounts?: Account[];
+  categories?: Array<Pick<BudgetCategory, "id" | "kind" | "group_name" | "name"> & { payment_account_id?: string | null }>;
+  /** Single-account register: raw money in/out on that account, transfers reported separately. */
+  accountScoped?: boolean;
+};
+
+export type ActivitySummary = {
+  income: number;
+  /** Negative number: spending reported as a cash outflow. */
+  expense: number;
+  transferIn: number;
+  transferOut: number;
+  net: number;
+};
+
+/**
+ * Combined register: the same rules as Przepływy / raport roczny.
+ * Income = inflows that feed Ready to Assign (on-budget cash accounts, no card
+ * refunds, no "Korekta salda", no opening balances, refunds on an expense
+ * envelope reduce spending instead). Spending = contributionToSpending, so card
+ * purchases count, card payments / transfers / corrections do not.
+ *
+ * Single-account register: every non-transfer row on that account is money in or
+ * out, except opening balances and balance corrections, which only move the balance.
+ */
+export function accountActivitySummary<T extends LedgerTx>(
+  transactions: T[],
+  options: ActivitySummaryOptions = {}
+): ActivitySummary {
+  const accounts = options.accounts ?? [];
+  const categories = options.categories ?? [];
   let income = 0;
   let expense = 0;
   let transferIn = 0;
   let transferOut = 0;
   for (const tx of transactions) {
     const amount = Number(tx.amount);
+    if (!Number.isFinite(amount)) continue;
     if (isTransferTx(tx)) {
-      if (amount >= 0) transferIn += amount;
-      else transferOut += amount;
-    } else if (isOpeningBalanceTx(tx)) {
+      if (amount >= 0) transferIn = money(transferIn + amount);
+      else transferOut = money(transferOut + amount);
       continue;
-    } else if (amount >= 0) {
-      income += amount;
-    } else {
-      expense += amount;
     }
+    if (isOpeningBalanceTx(tx) || isBalanceAdjustmentTx(tx)) continue;
+
+    if (options.accountScoped) {
+      if (amount >= 0) income = money(income + amount);
+      else expense = money(expense + amount);
+      continue;
+    }
+
+    if (isIncomeToReadyToAssign(tx, accounts, categories)) {
+      income = money(income + amount);
+      continue;
+    }
+    if (!isOnBudgetCashTx(tx, accounts)) continue;
+    const spent = contributionToSpending(tx, accounts, categories);
+    if (spent !== 0) expense = money(expense - spent);
   }
   return {
     income,
     expense,
     transferIn,
     transferOut,
-    net: income + expense + transferIn + transferOut,
+    net: money(income + expense + transferIn + transferOut),
   };
 }
 

@@ -11,7 +11,8 @@ import {
   uncategorizedQueueHref,
   visibleLedgerTransactions,
 } from "./transaction-list";
-import type { Transaction } from "./types";
+import { money } from "./money";
+import type { Account, BudgetCategory, Transaction } from "./types";
 
 function tx(partial: Partial<Transaction> & Pick<Transaction, "id" | "account_id" | "amount">): Transaction {
   return {
@@ -137,13 +138,62 @@ describe("groupTransactionsByMonth", () => {
 });
 
 describe("accountActivitySummary", () => {
+  const accounts = [
+    { id: "checking", name: "mBank", type: "checking", on_budget: true },
+    { id: "cash", name: "Gotówka", type: "cash", on_budget: true },
+    { id: "card", name: "Karta", type: "credit", on_budget: true },
+    { id: "ike", name: "IKE", type: "investment", on_budget: false },
+  ] as unknown as Account[];
+  const categories = [
+    { id: "food", kind: "expense", group_name: "Dom", name: "Jedzenie" },
+    { id: "pay", kind: "income", group_name: "Przychody", name: "Wynagrodzenie" },
+  ] as unknown as BudgetCategory[];
+
   it("splits income, spend and both transfer legs", () => {
-    const summary = accountActivitySummary([out, grocery, salary]);
+    const summary = accountActivitySummary([out, grocery, salary], { accounts, categories });
     expect(summary.income).toBe(8000);
     expect(summary.expense).toBe(-32.4);
     expect(summary.transferOut).toBe(-200);
     expect(summary.transferIn).toBe(0);
     expect(summary.net).toBe(8000 - 32.4 - 200);
+  });
+
+  it("ignores balance corrections and tracking accounts, like Przepływy", () => {
+    const correctionUp = tx({ id: "k1", account_id: "cash", amount: 1500, payee: "Korekta salda" });
+    const correctionDown = tx({ id: "k2", account_id: "checking", amount: -321.5, payee: "Korekta salda" });
+    const offBudget = tx({ id: "ike1", account_id: "ike", amount: 2000, payee: "Wpłata IKE" });
+    const offBudgetFee = tx({ id: "ike2", account_id: "ike", amount: -19, payee: "Opłata" });
+    const summary = accountActivitySummary(
+      [correctionUp, correctionDown, offBudget, offBudgetFee, grocery, salary],
+      { accounts, categories }
+    );
+    expect(summary.income).toBe(8000);
+    expect(summary.expense).toBe(-32.4);
+    expect(summary.net).toBe(money(8000 - 32.4));
+  });
+
+  it("treats card refunds and envelope refunds as less spending, not income", () => {
+    const cardBuy = tx({ id: "c1", account_id: "card", amount: -300, payee: "Allegro", category_id: "food" });
+    const cardRefund = tx({ id: "c2", account_id: "card", amount: 100, payee: "Allegro zwrot" });
+    const envelopeRefund = tx({ id: "r1", account_id: "checking", amount: 40, payee: "Zwrot", category_id: "food" });
+    const summary = accountActivitySummary([cardBuy, cardRefund, envelopeRefund, salary], { accounts, categories });
+    expect(summary.income).toBe(8000);
+    expect(summary.expense).toBe(-160);
+    expect(summary.net).toBe(7840);
+  });
+
+  it("single account register: raw money in/out, corrections still skipped", () => {
+    const correction = tx({ id: "k1", account_id: "card", amount: 50, payee: "Korekta salda" });
+    const cardRefund = tx({ id: "c2", account_id: "card", amount: 100, payee: "Allegro zwrot" });
+    const cardBuy = tx({ id: "c1", account_id: "card", amount: -300, payee: "Allegro" });
+    const summary = accountActivitySummary([correction, cardRefund, cardBuy], {
+      accounts,
+      categories,
+      accountScoped: true,
+    });
+    expect(summary.income).toBe(100);
+    expect(summary.expense).toBe(-300);
+    expect(summary.net).toBe(-200);
   });
 });
 
