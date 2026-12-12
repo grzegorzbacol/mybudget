@@ -28,6 +28,9 @@ export function StatCard({
   valueClassName,
   className,
   children,
+  onClick,
+  active = false,
+  activeHint,
 }: {
   label: React.ReactNode;
   value: React.ReactNode;
@@ -39,13 +42,25 @@ export function StatCard({
   valueClassName?: string;
   className?: string;
   children?: React.ReactNode;
+  /** Makes the card a toggle button (filter). */
+  onClick?: () => void;
+  /** Toggle state when onClick is set. */
+  active?: boolean;
+  /** Replaces `hint` while active, e.g. "Kliknij, żeby pokazać wszystkie". */
+  activeHint?: React.ReactNode;
 }) {
   const t = TONE[tone];
+  const clickable = typeof onClick === "function";
+  const Wrapper = clickable ? "button" : "div";
   return (
-    <div
+    <Wrapper
+      {...(clickable ? { type: "button" as const, onClick, "aria-pressed": active } : {})}
       className={cn(
         "relative flex flex-col gap-1 rounded-xl border border-border/70 border-l-4 bg-card p-4 shadow-card sm:p-5",
         t.bar,
+        clickable &&
+          "w-full cursor-pointer text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        clickable && active && "bg-accent/60 ring-2 ring-ring/60",
         className
       )}
     >
@@ -61,8 +76,12 @@ export function StatCard({
         ) : null}
       </div>
       <p className={cn("text-2xl font-bold tracking-tight sm:text-[1.75rem]", valueClassName)}>{value}</p>
-      {hint ? <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p> : null}
+      {active && activeHint ? (
+        <p className="text-xs leading-relaxed text-muted-foreground">{activeHint}</p>
+      ) : hint ? (
+        <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
+      ) : null}
       {children}
-    </div>
+    </Wrapper>
   );
 }

@@ -242,39 +242,61 @@ export type ActivitySummary = {
  * Single-account register: every non-transfer row on that account is money in or
  * out, except opening balances and balance corrections, which only move the balance.
  */
+export type ActivityBucket = "income" | "expense" | "transferIn" | "transferOut";
+
+/**
+ * Which summary card a ledger row feeds, and by how much (signed, in zł).
+ * Null = the row only moves a balance (opening balance, "Korekta salda",
+ * tracking account) and belongs to no card.
+ */
+export function activityContribution<T extends LedgerTx>(
+  tx: T,
+  options: ActivitySummaryOptions = {}
+): { bucket: ActivityBucket; amount: number } | null {
+  const accounts = options.accounts ?? [];
+  const categories = options.categories ?? [];
+  const amount = Number(tx.amount);
+  if (!Number.isFinite(amount)) return null;
+  if (isTransferTx(tx)) {
+    return amount >= 0 ? { bucket: "transferIn", amount } : { bucket: "transferOut", amount };
+  }
+  if (isOpeningBalanceTx(tx) || isBalanceAdjustmentTx(tx)) return null;
+
+  if (options.accountScoped) {
+    return amount >= 0 ? { bucket: "income", amount } : { bucket: "expense", amount };
+  }
+
+  if (isIncomeToReadyToAssign(tx, accounts, categories)) return { bucket: "income", amount };
+  if (!isOnBudgetCashTx(tx, accounts)) return null;
+  const spent = contributionToSpending(tx, accounts, categories);
+  if (spent === 0) return null;
+  return { bucket: "expense", amount: money(-spent) };
+}
+
+/** Rows behind the Przychody / Wydatki card: exactly the ones summed into it. */
+export function matchesActivityBucket<T extends LedgerTx>(
+  tx: T,
+  bucket: "income" | "expense",
+  options: ActivitySummaryOptions = {}
+): boolean {
+  return activityContribution(tx, options)?.bucket === bucket;
+}
+
 export function accountActivitySummary<T extends LedgerTx>(
   transactions: T[],
   options: ActivitySummaryOptions = {}
 ): ActivitySummary {
-  const accounts = options.accounts ?? [];
-  const categories = options.categories ?? [];
   let income = 0;
   let expense = 0;
   let transferIn = 0;
   let transferOut = 0;
   for (const tx of transactions) {
-    const amount = Number(tx.amount);
-    if (!Number.isFinite(amount)) continue;
-    if (isTransferTx(tx)) {
-      if (amount >= 0) transferIn = money(transferIn + amount);
-      else transferOut = money(transferOut + amount);
-      continue;
-    }
-    if (isOpeningBalanceTx(tx) || isBalanceAdjustmentTx(tx)) continue;
-
-    if (options.accountScoped) {
-      if (amount >= 0) income = money(income + amount);
-      else expense = money(expense + amount);
-      continue;
-    }
-
-    if (isIncomeToReadyToAssign(tx, accounts, categories)) {
-      income = money(income + amount);
-      continue;
-    }
-    if (!isOnBudgetCashTx(tx, accounts)) continue;
-    const spent = contributionToSpending(tx, accounts, categories);
-    if (spent !== 0) expense = money(expense - spent);
+    const hit = activityContribution(tx, options);
+    if (!hit) continue;
+    if (hit.bucket === "income") income = money(income + hit.amount);
+    else if (hit.bucket === "expense") expense = money(expense + hit.amount);
+    else if (hit.bucket === "transferIn") transferIn = money(transferIn + hit.amount);
+    else transferOut = money(transferOut + hit.amount);
   }
   return {
     income,

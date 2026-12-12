@@ -45,6 +45,7 @@ import { formatCurrency, formatDateShort, formatTransactionDeleteCount } from "@
 import { displayPayee } from "@/lib/display-payee";
 import {
   accountActivitySummary,
+  matchesActivityBucket,
   groupTransactionsByMonth,
   matchesLedgerKind,
   transactionAmountClass,
@@ -180,10 +181,15 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
     await applyRules.mutateAsync(ruleUpdates);
   };
 
-  const visible = useMemo(() => {
+  const summaryOptions = useMemo(
+    () => ({ accounts: accounts ?? [], categories: categories ?? [], accountScoped }),
+    [accounts, categories, accountScoped]
+  );
+
+  /** Rows matching search + account, before the kind filter: what the summary cards add up. */
+  const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (transactions ?? []).filter((t) => {
-      if (!matchesLedgerKind(t, kind)) return false;
       if (!q) return true;
       const title = displayPayee(t.payee, t.memo);
       return (
@@ -195,7 +201,19 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         transferDirectionLabel(t, accounts ?? []).toLowerCase().includes(q)
       );
     });
-  }, [transactions, query, kind, accounts]);
+  }, [transactions, query, accounts]);
+
+  const visible = useMemo(
+    () =>
+      searched.filter((t) => {
+        // Przychody / Wydatki: the same rows the cards sum, not just the sign.
+        if (kind === "income" || kind === "expense") return matchesActivityBucket(t, kind, summaryOptions);
+        return matchesLedgerKind(t, kind);
+      }),
+    [searched, kind, summaryOptions]
+  );
+
+  const toggleKind = (next: "income" | "expense") => setKind((prev) => (prev === next ? "all" : next));
 
   const monthGroups = useMemo(
     () =>
@@ -224,13 +242,8 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const planSummary = useMemo(() => plannedTotals(planned, accounts ?? []), [planned, accounts]);
 
   const accountSummary = useMemo(
-    () =>
-      accountActivitySummary(visible, {
-        accounts: accounts ?? [],
-        categories: categories ?? [],
-        accountScoped,
-      }),
-    [visible, accounts, categories, accountScoped]
+    () => accountActivitySummary(searched, summaryOptions),
+    [searched, summaryOptions]
   );
 
   const allVisibleSelected = visible.length > 0 && visible.every((t) => selected.has(t.id));
@@ -341,7 +354,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
           </Button>
         )}
       </div>
-      {visible.length > 0 && (
+      {searched.length > 0 && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <StatCard
             label={accountScoped ? "Wpływy" : "Przychody"}
@@ -350,6 +363,10 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
             icon={ArrowDownLeft}
             className="p-3 sm:p-4"
             valueClassName="text-xl"
+            onClick={() => toggleKind("income")}
+            active={kind === "income"}
+            hint="Kliknij, żeby zobaczyć transakcje składające się na tę kwotę"
+            activeHint="Pokazano tylko te transakcje · kliknij, żeby wrócić do wszystkich"
           />
           <StatCard
             label="Wydatki"
@@ -358,6 +375,10 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
             icon={ArrowUpRight}
             className="p-3 sm:p-4"
             valueClassName="text-xl"
+            onClick={() => toggleKind("expense")}
+            active={kind === "expense"}
+            hint="Kliknij, żeby zobaczyć transakcje składające się na tę kwotę"
+            activeHint="Pokazano tylko te transakcje · kliknij, żeby wrócić do wszystkich"
           />
           <StatCard
             label={accountScoped ? "Zmiana na koncie" : "Saldo okresu"}

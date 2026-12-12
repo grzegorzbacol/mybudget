@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   accountActivitySummary,
   groupTransactionsByMonth,
+  matchesActivityBucket,
   matchesLedgerKind,
   readAccountFilter,
   readLedgerPeriod,
@@ -194,6 +195,36 @@ describe("accountActivitySummary", () => {
     expect(summary.income).toBe(100);
     expect(summary.expense).toBe(-300);
     expect(summary.net).toBe(-200);
+  });
+
+  it("card filter lists exactly the rows the card sums", () => {
+    const correction = tx({ id: "k1", account_id: "cash", amount: 1500, payee: "Korekta salda" });
+    const offBudgetFee = tx({ id: "ike2", account_id: "ike", amount: -19, payee: "Opłata" });
+    const cardBuy = tx({ id: "c1", account_id: "card", amount: -300, payee: "Allegro", category_id: "food" });
+    const cardRefund = tx({ id: "c2", account_id: "card", amount: 100, payee: "Allegro zwrot" });
+    const envelopeRefund = tx({ id: "r1", account_id: "checking", amount: 40, payee: "Zwrot", category_id: "food" });
+    const rows = [out, inn, grocery, salary, correction, offBudgetFee, cardBuy, cardRefund, envelopeRefund];
+    const opts = { accounts, categories };
+
+    const incomeRows = rows.filter((row) => matchesActivityBucket(row, "income", opts));
+    const expenseRows = rows.filter((row) => matchesActivityBucket(row, "expense", opts));
+    expect(incomeRows.map((row) => row.id)).toEqual(["s"]);
+    expect(expenseRows.map((row) => row.id).sort()).toEqual(["c1", "c2", "g", "r1"]);
+
+    const summary = accountActivitySummary(rows, opts);
+    expect(accountActivitySummary(incomeRows, opts).income).toBe(summary.income);
+    expect(accountActivitySummary(expenseRows, opts).expense).toBe(summary.expense);
+  });
+
+  it("card filter on a single account: sign decides, corrections stay out", () => {
+    const correction = tx({ id: "k1", account_id: "card", amount: 50, payee: "Korekta salda" });
+    const cardRefund = tx({ id: "c2", account_id: "card", amount: 100, payee: "Allegro zwrot" });
+    const cardBuy = tx({ id: "c1", account_id: "card", amount: -300, payee: "Allegro" });
+    const opts = { accounts, categories, accountScoped: true };
+    expect(matchesActivityBucket(cardRefund, "income", opts)).toBe(true);
+    expect(matchesActivityBucket(cardBuy, "expense", opts)).toBe(true);
+    expect(matchesActivityBucket(correction, "income", opts)).toBe(false);
+    expect(matchesActivityBucket(out, "expense", opts)).toBe(false);
   });
 });
 
