@@ -3,6 +3,7 @@ import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { pairOwnTransfers } from "@/lib/transfer-autopair";
+import { routeVatTransfers } from "@/lib/subaccount-transfers";
 import { parseBankFile } from "@/lib/ofx-import";
 import { planImportedPayeeUpdates } from "@/lib/csv-import";
 import { applyPayeeRules, buildPayeeCategoryRules } from "@/lib/categorize";
@@ -145,14 +146,22 @@ export async function POST(request: Request) {
     ctx.supabase as unknown as Parameters<typeof pairOwnTransfers>[0],
     ctx.family.id
   );
-  if (pairing.paired > 0) invalidateFamilyBudgetCache(ctx.family.id);
+  // Podzielona płatność: „PRZELEW VAT” to transfer na Subkonto VAT, nie wydatek.
+  const vat = await routeVatTransfers(
+    ctx.supabase as unknown as Parameters<typeof routeVatTransfers>[0],
+    ctx.family.id,
+    { userId: ctx.user.id }
+  );
+  if (pairing.paired > 0 || vat.routed > 0) invalidateFamilyBudgetCache(ctx.family.id);
 
   await logActivity(ctx.supabase, {
     familyId: ctx.family.id,
     userId: ctx.user.id,
     action: "import",
     entityType: "import",
-    summary: `Import CSV/OFX: ${created.data.length} nowych transakcji, ${updated} zaktualizowanych, ${plan.skipped} pominiętych (duplikaty)`,
+    summary: `Import CSV/OFX: ${created.data.length} nowych transakcji, ${updated} zaktualizowanych, ${plan.skipped} pominiętych (duplikaty)${
+      vat.routed ? `, ${vat.routed} przelewów VAT na Subkonto VAT` : ""
+    }`,
     details: {
       imported: created.data.length,
       updated,
@@ -160,6 +169,8 @@ export async function POST(request: Request) {
       skipped_before_start: skippedBeforeStart,
       account_id: parsed.data.account_id,
       transfers_paired: pairing.paired,
+      vat_routed: vat.routed,
+      errors: vat.errors,
     },
     source: "import_csv",
   });
@@ -170,6 +181,7 @@ export async function POST(request: Request) {
     skipped: plan.skipped,
     skipped_before_start: skippedBeforeStart,
     transfers_paired: pairing.paired,
+    vat_routed: vat.routed,
     transactions: created.data,
   });
 }

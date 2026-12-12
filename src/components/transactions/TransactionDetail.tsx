@@ -34,7 +34,18 @@ import {
   type TransactionDetailView,
 } from "@/lib/transaction-detail";
 import { useCategories } from "@/hooks/use-categories";
-import { useDeleteTransaction, useUpdateTransaction } from "@/hooks/use-transactions";
+import {
+  useCreateTransfer,
+  useDeleteTransaction,
+  usePairOwnTransfers,
+  useUpdateTransaction,
+} from "@/hooks/use-transactions";
+import {
+  needsSubaccountTarget,
+  SUBACCOUNT_TRANSFER_LABEL,
+  VAT_SUBACCOUNT_NAME,
+  type SubaccountTransferKind,
+} from "@/lib/subaccount-detect";
 import { TransactionForm } from "./TransactionForm";
 import { AiCategoryPanel } from "./AiCategoryPanel";
 import { ReceiptPhoto } from "@/components/ReceiptPhoto";
@@ -192,6 +203,7 @@ function TransactionDetailBody({
   const title = displayPayee(transaction.payee, transaction.memo);
   const showRawPayee = title !== transaction.payee && transaction.memo !== transaction.payee;
   const envelopeSplitList = showEnvelopeSplitList(categorySplits);
+  const subaccountKind = needsSubaccountTarget(transaction);
 
   return (
     <div className="mt-4 space-y-4" data-testid="transaction-detail">
@@ -220,6 +232,15 @@ function TransactionDetailBody({
             blokadę bez obciążenia, transakcja zniknie przy synchronizacji.
           </p>
         </div>
+      )}
+
+      {subaccountKind && (
+        <SubaccountTargetPanel
+          kind={subaccountKind}
+          transaction={transaction}
+          accounts={accounts ?? []}
+          onDone={onClose}
+        />
       )}
 
       {transaction.payment_unconfirmed && (
@@ -388,6 +409,106 @@ function TransactionDetailBody({
           {deleteTx.isPending ? "Usuwanie…" : "Usuń"}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Wiersz z wyciągu, który jest przelewem na własne subkonto (Cele mBanku,
+ * rachunek VAT), a trafił do rejestru jako wydatek albo przychód. Użytkownik
+ * wskazuje konto, a wiersz staje się transferem: −X to wpłata na tamto konto,
+ * +X powrót z niego. Przelew VAT ma stałe konto docelowe — Subkonto VAT.
+ */
+function SubaccountTargetPanel({
+  kind,
+  transaction,
+  accounts,
+  onDone,
+}: {
+  kind: SubaccountTransferKind;
+  transaction: Transaction;
+  accounts: Array<Pick<Account, "id" | "name" | "type">>;
+  onDone: () => void;
+}) {
+  const createTransfer = useCreateTransfer();
+  const routeVat = usePairOwnTransfers();
+  const outflow = transaction.amount < 0;
+  const candidates = accounts.filter((account) => account.id !== transaction.account_id);
+  const savingsOnly = candidates.filter((account) => account.type === "savings");
+  const [targetId, setTargetId] = useState(savingsOnly.length === 1 ? savingsOnly[0]!.id : "");
+  const target = candidates.find((account) => account.id === targetId);
+  const pending = createTransfer.isPending || routeVat.isPending;
+
+  const saveAsTransfer = async () => {
+    if (!targetId || !transaction.account_id) return;
+    try {
+      await createTransfer.mutateAsync({
+        from_account_id: outflow ? transaction.account_id : targetId,
+        to_account_id: outflow ? targetId : transaction.account_id,
+        amount: Math.abs(transaction.amount),
+        date: transaction.date,
+        memo: [transaction.payee, transaction.memo].filter(Boolean).join(" · "),
+        cleared: transaction.cleared !== false,
+        category_id: null,
+        replace_transaction_id: transaction.id,
+      });
+      onDone();
+    } catch {
+      /* toast from hook */
+    }
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-sm">
+      <p className="font-medium text-destructive">{SUBACCOUNT_TRANSFER_LABEL[kind]} — to nie jest {outflow ? "wydatek" : "przychód"}</p>
+      {kind === "vat" ? (
+        <>
+          <p className="text-muted-foreground">
+            Podzielona płatność: bank {outflow ? "odkłada VAT z faktury na rachunek VAT" : "zwraca VAT z rachunku VAT"}.
+            Pieniądze zostają w firmie, więc to transfer {outflow ? "na" : "z"} konta „{VAT_SUBACCOUNT_NAME}”
+            (powstaje samo przy pierwszym przeksięgowaniu).
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={() => routeVat.mutate(undefined, { onSuccess: ({ converted }) => converted > 0 && onDone() })}
+          >
+            {routeVat.isPending ? "Przeksięgowanie…" : `Przeksięguj na ${VAT_SUBACCOUNT_NAME}`}
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="text-muted-foreground">
+            {outflow
+              ? "Pieniądze poszły na Twoje oszczędności (Cele w banku), nie do sklepu. Wskaż konto, na którym je trzymasz."
+              : "Pieniądze wróciły z Twoich oszczędności (Cele w banku), to nie nowy przychód. Wskaż konto, z którego przyszły."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Select value={targetId} onValueChange={setTargetId}>
+              <SelectTrigger className="min-w-[200px] flex-1" aria-label="Konto oszczędności">
+                <SelectValue placeholder={outflow ? "Konto, na które trafiły" : "Konto, z którego przyszły"} />
+              </SelectTrigger>
+              <SelectContent>
+                {candidates.map((account) => (
+                  <SelectItem key={account.id} value={account.id}>
+                    {account.type === "cash" ? "💵 " : account.type === "savings" ? "🐷 " : "🏦 "}
+                    {account.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button size="sm" disabled={!target || pending} onClick={saveAsTransfer}>
+              {createTransfer.isPending ? "Zapisywanie…" : "Zapisz jako transfer"}
+            </Button>
+          </div>
+          {candidates.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Najpierw dodaj konto oszczędnościowe w zakładce Konta.
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }

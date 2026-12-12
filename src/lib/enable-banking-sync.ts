@@ -13,6 +13,7 @@ import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
 import { buildCrossAccountMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
 import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-write";
 import { loadAccountNames, pairOwnTransfers, transferLegMemo, transferLegPayee } from "./transfer-autopair";
+import { routeVatTransfers } from "./subaccount-transfers";
 import { LIDL_PROVIDER } from "./lidl-plus";
 import type { LidlSyncClient } from "./lidl-sync";
 import { loadFamilyStartDate, loadLidlIntegration, pickLidlSyncUser } from "./lidl-sync";
@@ -244,6 +245,8 @@ export type BankSyncResult = {
   released: number;
   /** Przelewy między własnymi kontami sparowane w transfer (nie liczą się jako wydatek + przychód). */
   transfersPaired: number;
+  /** Przelewy VAT (podzielona płatność) przeksięgowane jako transfer na Subkonto VAT. */
+  vatRouted: number;
   errors: string[];
   accountsSynced: number;
 };
@@ -652,6 +655,7 @@ export async function syncBankTransactions(options: {
     confirmed: 0,
     released: 0,
     transfersPaired: 0,
+    vatRouted: 0,
     errors: [],
     accountsSynced: 0,
   };
@@ -952,6 +956,11 @@ export async function syncBankTransactions(options: {
   const pairing = await pairOwnTransfers(supabase, familyId, { accountNames });
   result.transfersPaired = pairing.paired;
   result.errors.push(...pairing.errors);
+
+  // Podzielona płatność: „PRZELEW VAT” z głównego konta to transfer na Subkonto VAT, nie wydatek.
+  const vat = await routeVatTransfers(supabase, familyId, { userId, accountNames });
+  result.vatRouted = vat.routed;
+  result.errors.push(...vat.errors);
 
   // Weryfikacja gotówki tylko przy pełnym pokryciu: każde połączenie aktywne
   // i zmapowane, żadne konto nie odmówiło. Inaczej brak kopii w banku niczego

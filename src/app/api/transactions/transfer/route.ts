@@ -78,33 +78,43 @@ export async function POST(request: Request) {
   if (replace_transaction_id) {
     const existing = await ctx.supabase
       .from("transactions")
-      .select("id, transfer_id")
+      .select("id, transfer_id, account_id")
       .eq("id", replace_transaction_id)
       .eq("family_id", ctx.family.id)
       .maybeSingle();
 
+    let existingAccountId: string | null = null;
     if (!existing.data) {
       const fallback = await ctx.supabase
         .from("transactions")
-        .select("id")
+        .select("id, account_id")
         .eq("id", replace_transaction_id)
         .eq("family_id", ctx.family.id)
         .maybeSingle();
       if (!fallback.data) {
         return NextResponse.json({ error: "Nie znaleziono transakcji" }, { status: 404 });
       }
+      existingAccountId = (fallback.data as { account_id?: string | null }).account_id ?? null;
+    } else {
+      existingAccountId = (existing.data as { account_id?: string | null }).account_id ?? null;
     }
 
     const existingTransferId =
       existing.data && "transfer_id" in existing.data
         ? ((existing.data as { transfer_id?: string | null }).transfer_id ?? null)
         : null;
+    // Wiersz z wyciągu, który jest wpływem (+X na koncie docelowym, np. „WYPŁATA
+    // Z CELU”), zostaje na swoim koncie jako noga przychodząca; nowa noga −X
+    // powstaje na koncie źródłowym. Inaczej dedupe importu zgubiłby wiersz.
+    const existingIsIncomingLeg = existingAccountId != null && existingAccountId === to_account_id;
+    const existingLeg = existingIsIncomingLeg ? legs[1] : legs[0];
+    const newLeg = existingIsIncomingLeg ? legs[0] : legs[1];
     const outgoing = {
-      ...legs[0],
-      transfer_id: existingTransferId ?? legs[0].transfer_id,
+      ...existingLeg,
+      transfer_id: existingTransferId ?? existingLeg.transfer_id,
     };
     const incoming = {
-      ...legs[1],
+      ...newLeg,
       transfer_id: outgoing.transfer_id,
     };
 

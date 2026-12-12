@@ -43,6 +43,7 @@ import { isTransferTx } from "@/lib/budget";
 import { suggestedUpdatesForUncategorized } from "@/lib/categorize";
 import { formatCurrency, formatDateShort, formatTransactionDeleteCount } from "@/lib/format";
 import { displayPayee } from "@/lib/display-payee";
+import { needsSubaccountTarget, SUBACCOUNT_TRANSFER_LABEL } from "@/lib/subaccount-detect";
 import {
   accountActivitySummary,
   matchesActivityBucket,
@@ -556,12 +557,14 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
           const direction = transfer ? transferDirectionLabel(t, accounts ?? []) : "";
           const income = !transfer && Number(t.amount) > 0;
           const initials = t.profile?.display_name?.slice(0, 2).toUpperCase();
+          const subaccountKind = needsSubaccountTarget(t);
           return (
           <div
             key={t.id}
             className={cn(
               "flex items-stretch gap-2 rounded-xl border bg-card transition-colors hover:bg-muted/30",
-              t.payment_unconfirmed && "border-destructive/60 bg-destructive/5 hover:bg-destructive/10"
+              (t.payment_unconfirmed || subaccountKind) &&
+                "border-destructive/60 bg-destructive/5 hover:bg-destructive/10"
             )}
           >
             <div
@@ -621,6 +624,13 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                   {initials ? ` · ${initials}` : ""}
                   {t.payment_unconfirmed && (
                     <span className="font-medium text-destructive"> · Brak w banku — gotówka?</span>
+                  )}
+                  {subaccountKind && (
+                    <span className="font-medium text-destructive">
+                      {" "}
+                      · {SUBACCOUNT_TRANSFER_LABEL[subaccountKind]} —{" "}
+                      {subaccountKind === "vat" ? "do przeksięgowania" : "wybierz konto"}
+                    </span>
                   )}
                   {t.cleared === false && (
                     <span className="font-medium text-amber-600 dark:text-amber-400">

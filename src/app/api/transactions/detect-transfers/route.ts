@@ -5,6 +5,7 @@ import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { isSchemaLagError } from "@/lib/schema";
 import { findTransferPairs, type TransferScanTx } from "@/lib/transfer-scan";
 import { pairOwnTransfers } from "@/lib/transfer-autopair";
+import { routeVatTransfers } from "@/lib/subaccount-transfers";
 import { updateTransferRow } from "@/lib/transfer-write";
 
 const SCAN_LIMIT = 4000;
@@ -96,8 +97,17 @@ export async function POST(request: Request) {
 
   if ("auto" in parsed.data) {
     const auto = await pairOwnTransfers(ctx.supabase as unknown as Parameters<typeof pairOwnTransfers>[0], ctx.family.id);
-    if (auto.paired > 0) invalidateFamilyBudgetCache(ctx.family.id);
-    return NextResponse.json({ converted: auto.paired, errors: auto.errors });
+    const vat = await routeVatTransfers(
+      ctx.supabase as unknown as Parameters<typeof routeVatTransfers>[0],
+      ctx.family.id,
+      { userId: ctx.user.id }
+    );
+    if (auto.paired > 0 || vat.routed > 0) invalidateFamilyBudgetCache(ctx.family.id);
+    return NextResponse.json({
+      converted: auto.paired + vat.routed,
+      vat_routed: vat.routed,
+      errors: [...auto.errors, ...vat.errors],
+    });
   }
 
   const txRes = await loadScanRows(ctx);
