@@ -5,6 +5,7 @@ import {
   flagUnconfirmedLidlReceipts,
   isPendingReleased,
   matchOpenPending,
+  matchUnclearedManual,
   syncBankTransactions,
   type BankSyncClient,
   type OpenPending,
@@ -355,6 +356,154 @@ describe("syncBankTransactions — blokady", () => {
     expect(await run(transfer.client, bankReturns([]))).toMatchObject({ released: 0 });
     expect(transfer.tables.transactions).toHaveLength(1);
     expect(transfer.tables.imported_receipts[0]).toMatchObject({ external_id: "c1:pdngdone:ref-hold" });
+  });
+});
+
+describe("syncBankTransactions — ręczne wpisy nierozliczone", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const config = { appId: "app-1", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
+  const now = new Date("2026-12-10T12:00:00Z");
+  type Row = Record<string, unknown>;
+
+  function makeStore(seed: { transactions?: Row[]; receipts?: Row[] } = {}) {
+    const tables: Record<string, Row[]> = {
+      transactions: (seed.transactions ?? []).map((row) => ({ ...row })),
+      imported_receipts: (seed.receipts ?? []).map((row) => ({ ...row })),
+      accounts: [],
+      family_integrations: [
+        {
+          family_id: "fam",
+          provider: "enable_banking",
+          last_sync_at: "2026-12-09T12:00:00Z",
+          credentials: {
+            connections: [{ id: "c1", aspsp_name: "mBank", session_id: "s1", account_map: { "uid-1": "acc-mbank" } }],
+          },
+        },
+      ],
+      families: [{ id: "fam", start_date: null }],
+    };
+    let seq = 0;
+    const matches = (row: Row, desc: Desc) =>
+      desc.filters.every(({ method, args }) => {
+        const [column, a, b] = args as [string, unknown, unknown];
+        const value = row[column];
+        if (method === "eq") return value === a;
+        if (method === "in") return (a as unknown[]).includes(value);
+        if (method === "gte") return String(value) >= String(a);
+        if (method === "like") return String(value).startsWith(String(a).replace(/%$/, ""));
+        if (method === "not") return a === "is" ? value != null : value !== b;
+        return true;
+      });
+    const client = makeFakeClient((desc) => {
+      const rows = (tables[desc.table] ??= []);
+      if (desc.op === "insert") {
+        const row = { id: `new-${(seq += 1)}`, ...(desc.payload as Row) };
+        rows.push(row);
+        return { data: row, error: null };
+      }
+      const hit = rows.filter((row) => matches(row, desc));
+      if (desc.op === "update") {
+        hit.forEach((row) => Object.assign(row, desc.payload as Row));
+        return { data: hit[0] ?? null, error: null };
+      }
+      if (desc.op === "delete") {
+        tables[desc.table] = rows.filter((row) => !hit.includes(row));
+        return { data: null, error: null };
+      }
+      const single = desc.table === "family_integrations" || desc.table === "families";
+      return { data: single ? (hit[0] ?? null) : hit, error: null };
+    });
+    return { client, tables };
+  }
+
+  const bankReturns = (transactions: Row[]): typeof fetch =>
+    async () => new Response(JSON.stringify({ transactions }), { status: 200 });
+  const bankTx = (status: string, extra: Row = {}): Row => ({
+    entry_reference: status === "BOOK" ? "ref-booked" : "ref-hold",
+    transaction_amount: { amount: "300.00", currency: "PLN" },
+    credit_debit_indicator: "DBIT",
+    status,
+    transaction_date: "2026-12-09",
+    creditor: { name: "Revolut" },
+    ...extra,
+  });
+  const run = (client: BankSyncClient, fetchImpl: typeof fetch) =>
+    syncBankTransactions({ supabase: client, familyId: "fam", userId: "user-1", config, fetchImpl, now });
+
+  /** Przelew wpisany ręcznie 7 gru (bez odhaczenia „rozliczone”), noga transferu. */
+  const manualLeg: Row = {
+    id: "tx-manual",
+    family_id: "fam",
+    account_id: "acc-mbank",
+    date: "2026-12-07",
+    amount: -300,
+    cleared: false,
+    source: "manual",
+    payee: "Transfer → Revolut",
+    transfer_id: "tr-1",
+  };
+
+  it("zaksięgowana transakcja potwierdza ręczny wpis zamiast dołożyć kopię", async () => {
+    const { client, tables } = makeStore({ transactions: [manualLeg] });
+    const result = await run(client, bankReturns([bankTx("BOOK")]));
+    expect(result).toMatchObject({ reconciled: 1, imported: 0, confirmed: 0, errors: [] });
+    expect(tables.transactions).toHaveLength(1);
+    expect(tables.transactions[0]).toMatchObject({ id: "tx-manual", cleared: true, transfer_id: "tr-1", date: "2026-12-07" });
+    expect(tables.imported_receipts).toEqual([
+      expect.objectContaining({ external_id: "c1:ref-booked", transaction_id: "tx-manual" }),
+    ]);
+
+    // Kolejny bieg: wpis już potwierdzony, bank nic nie dokłada.
+    const again = await run(client, bankReturns([bankTx("BOOK")]));
+    expect(again).toMatchObject({ reconciled: 0, imported: 0, skipped: 1 });
+    expect(tables.transactions).toHaveLength(1);
+  });
+
+  it("blokada z banku przejmuje ręczny wpis, a księgowanie go domyka", async () => {
+    const { client, tables } = makeStore({ transactions: [manualLeg] });
+    const hold = await run(client, bankReturns([bankTx("PDNG")]));
+    expect(hold).toMatchObject({ reconciled: 1, pending: 0, imported: 0, errors: [] });
+    expect(tables.transactions).toHaveLength(1);
+    expect(tables.imported_receipts[0]).toMatchObject({ external_id: "c1:pdng:ref-hold", transaction_id: "tx-manual" });
+
+    const booked = await run(client, bankReturns([bankTx("BOOK", { booking_date: "2026-12-10" })]));
+    expect(booked).toMatchObject({ confirmed: 1, reconciled: 0, imported: 0 });
+    expect(tables.transactions).toHaveLength(1);
+    expect(tables.transactions[0]).toMatchObject({ id: "tx-manual", cleared: true });
+  });
+
+  it("rozliczony wpis ręczny, inna kwota, korekta salda ani odległa data nie łapią się na potwierdzenie", async () => {
+    const { client, tables } = makeStore({
+      transactions: [
+        { ...manualLeg, id: "tx-cleared", cleared: true },
+        { ...manualLeg, id: "tx-other", amount: -299.99 },
+        { ...manualLeg, id: "tx-adjust", payee: "Korekta salda", transfer_id: null },
+        { ...manualLeg, id: "tx-far", date: "2026-12-01" },
+      ],
+    });
+    const result = await run(client, bankReturns([bankTx("BOOK")]));
+    expect(result).toMatchObject({ reconciled: 0, imported: 1 });
+    expect(tables.transactions).toHaveLength(5);
+    expect(tables.transactions.filter((row) => row.id === "tx-far")[0]).toMatchObject({ cleared: false });
+  });
+
+  it("matchUnclearedManual: okno symetryczne ±3 dni, wygrywa najbliższa data", () => {
+    const open = (patch: Partial<OpenPending>): OpenPending => ({
+      externalId: "",
+      id: "m",
+      date: "2026-12-07",
+      amount: -300,
+      transfer: false,
+      used: false,
+      ...patch,
+    });
+    const before = open({ id: "before", date: "2026-12-07" });
+    const after = open({ id: "after", date: "2026-12-11" });
+    expect(matchUnclearedManual([before, after], { amount: -300, date: "2026-12-10" })?.id).toBe("after");
+    expect(matchUnclearedManual([open({ date: "2026-12-13" })], { amount: -300, date: "2026-12-10" })?.id).toBe("m");
+    expect(matchUnclearedManual([open({ date: "2026-12-14" })], { amount: -300, date: "2026-12-10" })).toBeNull();
+    expect(matchUnclearedManual([open({ date: "2026-12-06" })], { amount: -300, date: "2026-12-10" })).toBeNull();
+    expect(matchUnclearedManual([open({ used: true })], { amount: -300, date: "2026-12-07" })).toBeNull();
   });
 });
 

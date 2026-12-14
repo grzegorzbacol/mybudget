@@ -78,6 +78,7 @@ export async function POST(request: Request) {
         flaggedCash: result.flaggedCash ?? 0,
         pending: result.pending,
         confirmed: result.confirmed,
+        reconciled: result.reconciled ?? 0,
         released: result.released,
         transfersPaired: result.transfersPaired ?? 0,
         vatRouted: result.vatRouted ?? 0,
@@ -99,6 +100,7 @@ function hasBankSyncChanges(result: BankSyncResult): boolean {
     result.flaggedCash > 0 ||
     result.pending > 0 ||
     result.confirmed > 0 ||
+    result.reconciled > 0 ||
     result.released > 0 ||
     result.transfersPaired > 0 ||
     result.vatRouted > 0
@@ -108,7 +110,7 @@ function hasBankSyncChanges(result: BankSyncResult): boolean {
 function pendingSummary(result: BankSyncResult): string {
   return `${result.pending ? `, dodano ${result.pending} blokad` : ""}${
     result.confirmed ? `, zaksięgowano ${result.confirmed} blokad` : ""
-  }${result.released ? `, usunięto ${result.released} zwolnionych blokad` : ""}${
+  }${result.reconciled ? `, potwierdzono ${result.reconciled} ręcznych wpisów` : ""}${result.released ? `, usunięto ${result.released} zwolnionych blokad` : ""}${
     result.transfersPaired ? `, sparowano ${result.transfersPaired} przelewów własnych` : ""
   }${result.vatRouted ? `, przeksięgowano ${result.vatRouted} przelewów VAT na Subkonto VAT` : ""}`;
 }
@@ -161,6 +163,7 @@ async function cronSync() {
           imported: family.result.imported,
           pending: family.result.pending,
           confirmed: family.result.confirmed,
+          reconciled: family.result.reconciled ?? 0,
           released: family.result.released,
           transfersPaired: family.result.transfersPaired ?? 0,
           errors: family.result.errors,

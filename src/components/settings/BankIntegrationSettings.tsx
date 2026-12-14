@@ -201,6 +201,7 @@ export function BankIntegrationSettings() {
       duplicates?: number;
       pending?: number;
       confirmed?: number;
+      reconciled?: number;
       released?: number;
       transfersPaired?: number;
       balanceMismatches?: number;
@@ -209,7 +210,7 @@ export function BankIntegrationSettings() {
     }) => {
       if (data.imported > 0) {
         toast.success(`Zaimportowano ${data.imported} transakcji z banku`);
-      } else if (!data.pending && !data.confirmed && !data.released && !data.transfersPaired) {
+      } else if (!data.pending && !data.confirmed && !data.reconciled && !data.released && !data.transfersPaired) {
         toast.info("Brak nowych transakcji w banku");
       }
       if (data.pending) {
@@ -217,6 +218,9 @@ export function BankIntegrationSettings() {
       }
       if (data.confirmed) {
         toast.success(`Bank zaksięgował wcześniejsze blokady: ${data.confirmed}`);
+      }
+      if (data.reconciled) {
+        toast.success(`Bank potwierdził ręczne wpisy czekające na rozliczenie: ${data.reconciled}`);
       }
       if (data.released) {
         toast.info(`Usunięto blokady zwolnione przez bank: ${data.released}`);

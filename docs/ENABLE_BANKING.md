@@ -77,6 +77,13 @@ automatycznie przy deployu, jeśli oba sekrety są ustawione. Log kontenera: lin
   który wpisuje korektę salda na różnicę. Odpowiedź syncu niesie `balances[]` i
   `balanceMismatches`; błąd pobrania salda nie przerywa importu transakcji.
 
+- **Ręczne wpisy czekające na bank.** Transakcja wpisana ręcznie bez odhaczenia
+  „rozliczone" (np. przelew dodany z pamięci) jest zapowiedzią tego, co bank dopiero
+  pokaże. Zaksięgowana transakcja o tej samej kwocie na tym koncie w oknie ±3 dni
+  potwierdza ten wpis (staje się rozliczony, a bankowy identyfikator wskazuje na niego),
+  zamiast wejść drugi raz obok. Blokada z banku o tej samej kwocie przejmuje taki wpis
+  i śledzi go jak własną blokadę. Rozliczone wpisy ręczne nie są dopasowywane.
+
 ## Rozwiązywanie problemów
 
 - **„Brak konfiguracji Enable Banking"** — zmienne z punktu 2 nie są widoczne w runtime

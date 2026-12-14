@@ -18,6 +18,7 @@ import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-w
 import { loadAccountNames, pairOwnTransfers, transferLegMemo, transferLegPayee } from "./transfer-autopair";
 import { routeVatTransfers } from "./subaccount-transfers";
 import { LIDL_PROVIDER } from "./lidl-plus";
+import { isBalanceAdjustmentTx, isOpeningBalanceTx } from "./opening-balance";
 import type { LidlSyncClient } from "./lidl-sync";
 import { loadFamilyStartDate, loadLidlIntegration, pickLidlSyncUser } from "./lidl-sync";
 
@@ -244,6 +245,8 @@ export type BankSyncResult = {
   pending: number;
   /** Blokady, które bank właśnie zaksięgował — ta sama transakcja, już potwierdzona. */
   confirmed: number;
+  /** Ręczne, nierozliczone wpisy, które bank potwierdził (ta sama kwota i data) zamiast dołożyć kopię. */
+  reconciled: number;
   /** Blokady zwolnione przez bank bez zaksięgowania — usunięte z budżetu. */
   released: number;
   /** Przelewy między własnymi kontami sparowane w transfer (nie liczą się jako wydatek + przychód). */
@@ -517,6 +520,75 @@ export function matchOpenPending(
   return best;
 }
 
+/**
+ * Ręczny wpis bez odhaczenia „rozliczone” to zapowiedź tego, co bank dopiero
+ * pokaże (przelew wpisany z pamięci, zanim import go dowiózł). Zaksięgowana
+ * transakcja o tej samej kwocie na tym koncie w oknie ±MANUAL_MATCH_SLACK_DAYS
+ * potwierdza ten wpis, zamiast wejść drugi raz obok niego.
+ */
+export const MANUAL_MATCH_SLACK_DAYS = 3;
+
+export function matchUnclearedManual(
+  open: OpenPending[],
+  booked: { amount: number; date: string },
+  slackDays = MANUAL_MATCH_SLACK_DAYS
+): OpenPending | null {
+  const earliest = addDaysIso(booked.date, -slackDays);
+  const latest = addDaysIso(booked.date, slackDays);
+  let best: OpenPending | null = null;
+  let bestDiff = Infinity;
+  for (const candidate of open) {
+    if (candidate.used) continue;
+    if (Math.abs(candidate.amount - booked.amount) >= 0.005) continue;
+    if (candidate.date < earliest || candidate.date > latest) continue;
+    const diff = Math.abs(Date.parse(candidate.date) - Date.parse(booked.date));
+    if (diff < bestDiff) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
+/** Ręczne, nierozliczone wpisy na koncie w oknie synchronizacji (bez sald początkowych i korekt). */
+async function loadUnclearedManual(
+  supabase: BankSyncClient,
+  familyId: string,
+  accountId: string,
+  dateFrom: string
+): Promise<OpenPending[]> {
+  const loadTx = (columns: string) =>
+    supabase
+      .from("transactions")
+      .select(columns)
+      .eq("family_id", familyId)
+      .eq("account_id", accountId)
+      .eq("source", "manual")
+      .eq("cleared", false)
+      .gte("date", addDaysIso(dateFrom, -MANUAL_MATCH_SLACK_DAYS));
+  let res = await loadTx("id, date, amount, payee, memo, transfer_id");
+  if (res.error) res = await loadTx("id, date, amount, payee, memo");
+  return (Array.isArray(res.data) ? res.data : [])
+    .map(
+      (row) =>
+        row as { id?: unknown; date?: unknown; amount?: unknown; payee?: unknown; memo?: unknown; transfer_id?: unknown }
+    )
+    .filter(
+      (row): row is { id: string; date: string; amount: unknown; payee?: string; memo?: string; transfer_id?: unknown } =>
+        typeof row.id === "string" && typeof row.date === "string"
+    )
+    .filter((row) => !isOpeningBalanceTx({ payee: row.payee ?? null, memo: row.memo ?? null }))
+    .filter((row) => !isBalanceAdjustmentTx({ payee: row.payee ?? null }))
+    .map((row) => ({
+      externalId: "",
+      id: row.id,
+      date: row.date,
+      amount: Number(row.amount),
+      transfer: row.transfer_id != null,
+      used: false,
+    }));
+}
+
 /** Otwarte blokady połączenia na danym koncie (bez tych przejętych przez paragon). */
 async function loadOpenPending(
   supabase: BankSyncClient,
@@ -674,6 +746,7 @@ export async function syncBankTransactions(options: {
     flaggedCash: 0,
     pending: 0,
     confirmed: 0,
+    reconciled: 0,
     released: 0,
     transfersPaired: 0,
     vatRouted: 0,
@@ -744,6 +817,7 @@ export async function syncBankTransactions(options: {
       const pendingRows = inRange.filter((tx) => !tx.booked);
       const openPending = await loadOpenPending(supabase, familyId, connection.id, accountId);
       if (inRange.length === 0 && openPending.length === 0) continue;
+      const manualOpen = inRange.length > 0 ? await loadUnclearedManual(supabase, familyId, accountId, dateFrom) : [];
 
       const ids = [
         ...bookedRows.map((tx) => dedupeExternalId(connection.id, tx.externalId)),
@@ -807,6 +881,31 @@ export async function syncBankTransactions(options: {
             result.errors.push(`Transakcja ${tx.date} ${tx.payee}: zamknięcie blokady — ${retire.error.message}`);
           }
           result.confirmed += 1;
+          continue;
+        }
+        // Użytkownik wpisał tę transakcję ręcznie, zanim bank ją dowiózł (wpis bez
+        // odhaczenia „rozliczone”): bank ją potwierdza, kopia nie wchodzi.
+        const manual = matchUnclearedManual(manualOpen, tx);
+        if (manual) {
+          manual.used = true;
+          const confirm = await supabase
+            .from("transactions")
+            .update({ cleared: true })
+            .eq("id", manual.id)
+            .eq("family_id", familyId);
+          const dedupe = confirm.error
+            ? confirm
+            : await supabase.from("imported_receipts").insert({
+                family_id: familyId,
+                provider: ENABLE_BANKING_PROVIDER,
+                external_id: externalId,
+                transaction_id: manual.id,
+              });
+          if (dedupe.error) {
+            result.errors.push(`Transakcja ${tx.date} ${tx.payee}: potwierdzenie ręcznego wpisu — ${dedupe.error.message}`);
+            continue;
+          }
+          result.reconciled += 1;
           continue;
         }
         // Ta sama płatność istnieje już jako paragon (np. Lidl Plus) — paragon
@@ -916,6 +1015,24 @@ export async function syncBankTransactions(options: {
         if (known.has(pendingId) || known.has(settledPendingExternalId(connection.id, tx.externalId))) continue;
         // Paragon tej płatności już jest w budżecie — blokada byłaby jego kopią.
         if (tx.amount < 0 && receiptMatcher.match(accountId, tx.amount, tx.date)) continue;
+        // Ręczny, nierozliczony wpis to już ta blokada: od teraz śledzimy go jak
+        // blokadę z banku (zaksięgowanie go potwierdzi, zwolnienie — usunie).
+        const manual = matchUnclearedManual(manualOpen, tx);
+        if (manual) {
+          manual.used = true;
+          const track = await supabase.from("imported_receipts").insert({
+            family_id: familyId,
+            provider: ENABLE_BANKING_PROVIDER,
+            external_id: pendingId,
+            transaction_id: manual.id,
+          });
+          if (track.error) {
+            result.errors.push(`Blokada ${tx.date} ${tx.payee}: powiązanie z ręcznym wpisem — ${track.error.message}`);
+            continue;
+          }
+          result.reconciled += 1;
+          continue;
+        }
         const inserted = await insertRowWithSchemaRepair(
           async (row) => {
             const once = await supabase.from("transactions").insert(row).select("id").single();

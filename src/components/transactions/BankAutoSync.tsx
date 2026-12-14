@@ -11,6 +11,7 @@ const CHANGE_COUNTERS = [
   "flaggedCash",
   "pending",
   "confirmed",
+  "reconciled",
   "released",
   "transfersPaired",
 ] as const;

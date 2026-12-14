@@ -28,7 +28,7 @@ type QueryResult = { data: unknown; error: QueryError };
 
 /** Loose on purpose — Supabase builders are too recursive to assign here. */
 type LidlFilter = PromiseLike<QueryResult> & {
-  eq: (column: string, value: string) => LidlFilter;
+  eq: (column: string, value: string | boolean) => LidlFilter;
   in: (column: string, values: readonly string[]) => LidlFilter;
   gte: (column: string, value: string) => LidlFilter;
   like: (column: string, pattern: string) => LidlFilter;
