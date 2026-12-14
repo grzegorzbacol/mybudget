@@ -54,6 +54,11 @@ export interface Account {
   owner_user_id: string | null;
   created_at: string;
   on_budget?: boolean;
+  /** Saldo według banku z ostatniej synchronizacji Enable Banking (NULL: konto bez mapowania). */
+  bank_balance?: number | null;
+  /** Kod salda ISO 20022 (ITAV = dostępne, CLBD = księgowe). */
+  bank_balance_type?: string | null;
+  bank_balance_at?: string | null;
 }
 
 export interface BudgetCategory {

@@ -81,6 +81,7 @@ export async function POST(request: Request) {
         released: result.released,
         transfersPaired: result.transfersPaired ?? 0,
         vatRouted: result.vatRouted ?? 0,
+        balanceMismatches: result.balanceMismatches ?? 0,
         errors: result.errors ?? [],
       },
       source: "bank_sync",

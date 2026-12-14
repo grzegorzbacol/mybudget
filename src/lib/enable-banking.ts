@@ -317,6 +317,79 @@ export async function fetchSessionAccounts(
 }
 
 // ---------------------------------------------------------------------------
+// Salda.
+// ---------------------------------------------------------------------------
+
+export type EbBalance = {
+  /** Kod ISO 20022, np. CLBD (księgowe), ITAV (dostępne), XPCD (oczekiwane). */
+  type: string;
+  amount: number;
+  currency: string | null;
+  referenceDate: string | null;
+};
+
+/**
+ * Które saldo z banku odpowiada rejestrowi MyBudget. Rejestr zawiera też
+ * blokady (niezaksięgowane), więc najbliżej mu do „dostępnych środków”, nie
+ * do salda księgowego — to ostatnie bierzemy dopiero, gdy bank nie daje innego.
+ */
+export const BALANCE_TYPE_PREFERENCE = ["ITAV", "XPCD", "CLAV", "ITBD", "CLBD", "OTHR"] as const;
+
+export { BALANCE_TYPE_LABELS } from "./enable-banking-balance-labels";
+
+export function parseAccountBalances(raw: unknown): EbBalance[] {
+  const rows = (raw as { balances?: unknown })?.balances;
+  if (!Array.isArray(rows)) return [];
+  const out: EbBalance[] = [];
+  for (const item of rows) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as { balance_type?: unknown; balance_amount?: unknown; reference_date?: unknown };
+    const amountRaw =
+      row.balance_amount && typeof row.balance_amount === "object"
+        ? (row.balance_amount as { amount?: unknown; currency?: unknown })
+        : null;
+    const amount = amountRaw ? Number(amountRaw.amount) : NaN;
+    if (!Number.isFinite(amount)) continue;
+    out.push({
+      type: typeof row.balance_type === "string" && row.balance_type ? row.balance_type.toUpperCase() : "OTHR",
+      amount: Math.round(amount * 100) / 100,
+      currency: amountRaw && typeof amountRaw.currency === "string" ? amountRaw.currency : null,
+      referenceDate: typeof row.reference_date === "string" ? row.reference_date.slice(0, 10) : null,
+    });
+  }
+  return out;
+}
+
+/** Saldo do porównania z rejestrem: pierwsze z listy preferencji, inaczej pierwsze zwrócone. */
+export function pickLedgerComparableBalance(balances: EbBalance[], currency = "PLN"): EbBalance | null {
+  const inCurrency = balances.filter((b) => !b.currency || b.currency.toUpperCase() === currency.toUpperCase());
+  if (inCurrency.length === 0) return null;
+  for (const type of BALANCE_TYPE_PREFERENCE) {
+    const hit = inCurrency.find((b) => b.type === type);
+    if (hit) return hit;
+  }
+  return inCurrency[0];
+}
+
+/** Salda konta z GET /accounts/{uid}/balances (jak przy transakcjach: 422 → ponów bez nagłówków PSU). */
+export async function fetchAccountBalances(
+  config: EnableBankingConfig,
+  accountUid: string,
+  fetchImpl: typeof fetch = fetch,
+  psuHeaders: PsuHeaders | null = null
+): Promise<EbBalance[]> {
+  const path = `/accounts/${encodeURIComponent(accountUid)}/balances`;
+  let data: unknown;
+  try {
+    data = await ebFetch(config, path, { psuHeaders }, fetchImpl);
+  } catch (error) {
+    if (!psuHeaders || !(error instanceof EnableBankingError) || error.status !== 422) throw error;
+    data = await ebFetch(config, path, {}, fetchImpl);
+  }
+  return parseAccountBalances(data);
+}
+
+// ---------------------------------------------------------------------------
 // Transakcje.
 // ---------------------------------------------------------------------------
 

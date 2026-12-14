@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import {
   ENABLE_BANKING_PROVIDER,
   EnableBankingError,
+  fetchAccountBalances,
   fetchAccountTransactions,
+  pickLedgerComparableBalance,
   getEnableBankingConfig,
   type EbAccount,
   type EnableBankingConfig,
@@ -10,6 +12,7 @@ import {
   normalizeIban,
 } from "./enable-banking";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
+import { money } from "./money";
 import { buildCrossAccountMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
 import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-write";
 import { loadAccountNames, pairOwnTransfers, transferLegMemo, transferLegPayee } from "./transfer-autopair";
@@ -249,6 +252,24 @@ export type BankSyncResult = {
   vatRouted: number;
   errors: string[];
   accountsSynced: number;
+  /** Saldo według banku vs. saldo w rejestrze dla każdego zmapowanego konta, które odpowiedziało. */
+  balances: BankBalanceCheck[];
+  /** Ile kont ma saldo inne niż w banku (różnica ≥ 0,01). */
+  balanceMismatches: number;
+};
+
+export type BankBalanceCheck = {
+  accountId: string;
+  accountName: string | null;
+  /** Saldo z banku (typ w balanceType, np. ITAV = dostępne, CLBD = księgowe). */
+  bankBalance: number;
+  balanceType: string;
+  /** Saldo w rejestrze MyBudget po tej synchronizacji. */
+  ledgerBalance: number;
+  /** bankBalance − ledgerBalance: tyle trzeba dodać do rejestru, by zgadzał się z bankiem. */
+  diff: number;
+  /** Czy zapis do accounts.bank_balance się udał (NULL w kolumnie → brak migracji 022). */
+  stored: boolean;
 };
 
 export function isSessionExpired(validUntil: string | undefined, now: Date = new Date()): boolean {
@@ -658,7 +679,11 @@ export async function syncBankTransactions(options: {
     vatRouted: 0,
     errors: [],
     accountsSynced: 0,
+    balances: [],
+    balanceMismatches: 0,
   };
+  /** Saldo z banku per konto MyBudget — porównane z rejestrem po całym imporcie. */
+  const bankBalances = new Map<string, { amount: number; type: string }>();
   const payeeRules = await loadPayeeRules(supabase, familyId);
   const ibanToAccount = ownAccountsByIban(syncable);
   const accountNames = await loadAccountNames(supabase, familyId);
@@ -696,6 +721,18 @@ export async function syncBankTransactions(options: {
         continue;
       }
       result.accountsSynced += 1;
+
+      // Saldo według banku — do porównania z rejestrem po imporcie. Błąd tutaj
+      // nie przerywa importu transakcji ani nie liczy się jako błąd syncu.
+      try {
+        const picked = pickLedgerComparableBalance(
+          await fetchAccountBalances(config, uid, fetchImpl, options.psuHeaders ?? null),
+          BUDGET_CURRENCY
+        );
+        if (picked) bankBalances.set(accountId, { amount: picked.amount, type: picked.type });
+      } catch (error) {
+        console.warn(`[bank-sync] saldo konta ${uid.slice(0, 8)}…: ${describeFetchError(error)}`);
+      }
 
       // Transakcje sprzed daty startu budżetu i w obcych walutach pomijamy
       // (budżet prowadzony jest w PLN; wielowalutowy Revolut zwraca też EUR itd.).
@@ -978,6 +1015,14 @@ export async function syncBankTransactions(options: {
     result.errors.push(...flagged.errors);
   }
 
+  // Porównanie z bankiem dopiero teraz: rejestr ma już wszystkie transakcje,
+  // blokady i sparowane przelewy z tego biegu.
+  if (bankBalances.size > 0) {
+    const checks = await recordBankBalances(supabase, familyId, bankBalances, options.now);
+    result.balances = checks;
+    result.balanceMismatches = checks.filter((check) => Math.abs(check.diff) >= 0.01).length;
+  }
+
   if (result.errors.length > 0) {
     console.error(`[bank-sync] rodzina ${familyId}: ${result.errors.length} błędów`, result.errors.slice(0, 5));
   }
@@ -992,6 +1037,63 @@ export async function syncBankTransactions(options: {
       .eq("provider", ENABLE_BANKING_PROVIDER);
   }
   return result;
+}
+
+/**
+ * Zapisuje saldo z banku przy koncie (accounts.bank_balance*) i zwraca
+ * porównanie z saldem w rejestrze. Brak kolumn (stara baza bez migracji 022)
+ * nie psuje syncu — porównanie i tak wraca w wyniku, tylko strona Konta go nie pokaże.
+ */
+export async function recordBankBalances(
+  supabase: BankSyncClient,
+  familyId: string,
+  bankBalances: Map<string, { amount: number; type: string }>,
+  now: Date = new Date()
+): Promise<BankBalanceCheck[]> {
+  const ids = Array.from(bankBalances.keys());
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase
+    .from("accounts")
+    .select("id, name, balance")
+    .eq("family_id", familyId)
+    .in("id", ids);
+  if (error) {
+    console.warn(`[bank-sync] odczyt sald kont: ${error.message}`);
+    return [];
+  }
+  const ledger = new Map<string, { name: string | null; balance: number }>();
+  for (const row of Array.isArray(data) ? data : []) {
+    const item = row as { id?: unknown; name?: unknown; balance?: unknown };
+    if (typeof item.id !== "string") continue;
+    ledger.set(item.id, {
+      name: typeof item.name === "string" ? item.name : null,
+      balance: Number(item.balance ?? 0),
+    });
+  }
+  const checks: BankBalanceCheck[] = [];
+  const at = now.toISOString();
+  for (const [accountId, bank] of Array.from(bankBalances.entries())) {
+    const current = ledger.get(accountId);
+    if (!current) continue;
+    const ledgerBalance = money(current.balance);
+    const diff = money(bank.amount - ledgerBalance);
+    const saved = await supabase
+      .from("accounts")
+      .update({ bank_balance: bank.amount, bank_balance_type: bank.type, bank_balance_at: at })
+      .eq("family_id", familyId)
+      .eq("id", accountId);
+    if (saved.error) console.warn(`[bank-sync] zapis salda banku dla konta ${accountId}: ${saved.error.message}`);
+    checks.push({
+      accountId,
+      accountName: current.name,
+      bankBalance: bank.amount,
+      balanceType: bank.type,
+      ledgerBalance,
+      diff,
+      stored: !saved.error,
+    });
+  }
+  return checks;
 }
 
 export function isBankSyncFresh(lastSyncAt: string | null, staleHours: number, now: Date = new Date()): boolean {

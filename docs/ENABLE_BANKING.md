@@ -70,6 +70,12 @@ automatycznie przy deployu, jeśli oba sekrety są ustawione. Log kontenera: lin
   i ostrzeżenie od 14 dni przed końcem; „Odnów zgodę" przechodzi flow od nowa, zachowując
   przypisanie kont. Synchronizacja po wygaśnięciu zwraca błąd `SESSION_EXPIRED`.
 - Rozłączenie banku usuwa sesję z bazy; zaimportowane transakcje zostają.
+- **Saldo według banku.** Każda synchronizacja pobiera też `GET /accounts/{uid}/balances` i
+  zapisuje saldo przy koncie (`accounts.bank_balance`, migracja `022`). Porównywane są
+  „dostępne środki" (ITAV/XPCD/CLAV), bo rejestr MyBudget zawiera blokady; saldo księgowe (CLBD)
+  tylko gdy bank innego nie daje. Strona Konta pokazuje różnicę i przycisk „Uzgodnij do banku",
+  który wpisuje korektę salda na różnicę. Odpowiedź syncu niesie `balances[]` i
+  `balanceMismatches`; błąd pobrania salda nie przerywa importu transakcji.
 
 ## Rozwiązywanie problemów
 

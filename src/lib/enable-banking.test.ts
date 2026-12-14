@@ -7,7 +7,9 @@ import {
   fetchAccountTransactions,
   fetchSessionAccounts,
   psuHeadersFromRequest,
+  parseAccountBalances,
   parseEbTransaction,
+  pickLedgerComparableBalance,
   signEnableBankingJwt,
   MAX_CONSENT_SECONDS,
   getEnableBankingConfig,
@@ -409,5 +411,35 @@ describe("nagłówki PSU i limit pobrań w tle", () => {
     expect(message).toContain("limit pobrań w tle");
     expect(message).not.toContain("HTTP 429");
     expect(describeFetchError(new EnableBankingError("Enable Banking: HTTP 500 boom", 500))).toContain("HTTP 500");
+  });
+});
+
+describe("salda konta", () => {
+  const raw = {
+    balances: [
+      { name: "Booked", balance_amount: { amount: "1234.56", currency: "PLN" }, balance_type: "CLBD", reference_date: "2026-12-14" },
+      { name: "Available", balance_amount: { amount: "1200.00", currency: "PLN" }, balance_type: "ITAV" },
+      { name: "EUR", balance_amount: { amount: "10.00", currency: "EUR" }, balance_type: "ITAV" },
+      { name: "junk", balance_amount: { amount: "abc" }, balance_type: "CLBD" },
+    ],
+  };
+
+  it("parseAccountBalances czyta kwoty i kody, pomija śmieci", () => {
+    const parsed = parseAccountBalances(raw);
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0]).toEqual({ type: "CLBD", amount: 1234.56, currency: "PLN", referenceDate: "2026-12-14" });
+    expect(parseAccountBalances({ transactions: [] })).toEqual([]);
+    expect(parseAccountBalances(null)).toEqual([]);
+  });
+
+  it("do porównania z rejestrem bierze dostępne środki w walucie budżetu, księgowe tylko w ostateczności", () => {
+    const parsed = parseAccountBalances(raw);
+    expect(pickLedgerComparableBalance(parsed)).toMatchObject({ type: "ITAV", amount: 1200 });
+    expect(pickLedgerComparableBalance(parsed.filter((b) => b.type === "CLBD"))).toMatchObject({ type: "CLBD" });
+    expect(pickLedgerComparableBalance(parsed, "EUR")).toMatchObject({ type: "ITAV", amount: 10 });
+    expect(pickLedgerComparableBalance([{ type: "ZZZZ", amount: 5, currency: null, referenceDate: null }])).toMatchObject({
+      amount: 5,
+    });
+    expect(pickLedgerComparableBalance([], "PLN")).toBeNull();
   });
 });

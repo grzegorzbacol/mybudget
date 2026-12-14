@@ -358,6 +358,112 @@ describe("syncBankTransactions — blokady", () => {
   });
 });
 
+describe("syncBankTransactions — saldo według banku", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const config = { appId: "app-1", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
+  const now = new Date("2026-12-10T12:00:00Z");
+  type Row = Record<string, unknown>;
+
+  function makeStore(accounts: Row[]) {
+    const tables: Record<string, Row[]> = {
+      transactions: [],
+      imported_receipts: [],
+      accounts: accounts.map((row) => ({ ...row })),
+      family_integrations: [
+        {
+          family_id: "fam",
+          provider: "enable_banking",
+          last_sync_at: "2026-12-09T12:00:00Z",
+          credentials: {
+            connections: [{ id: "c1", aspsp_name: "mBank", session_id: "s1", account_map: { "uid-1": "acc-mbank" } }],
+          },
+        },
+      ],
+      families: [{ id: "fam", start_date: null }],
+    };
+    const matches = (row: Row, desc: Desc) =>
+      desc.filters.every(({ method, args }) => {
+        const [column, a] = args as [string, unknown];
+        if (method === "eq") return row[column] === a;
+        if (method === "in") return (a as unknown[]).includes(row[column]);
+        return true;
+      });
+    const client = makeFakeClient((desc) => {
+      const rows = (tables[desc.table] ??= []);
+      if (desc.op === "insert") {
+        const row = { id: `new-${rows.length + 1}`, ...(desc.payload as Row) };
+        rows.push(row);
+        return { data: row, error: null };
+      }
+      const hit = rows.filter((row) => matches(row, desc));
+      if (desc.op === "update") {
+        hit.forEach((row) => Object.assign(row, desc.payload as Row));
+        return { data: hit[0] ?? null, error: null };
+      }
+      if (desc.op === "delete") return { data: null, error: null };
+      const single = desc.table === "family_integrations" || desc.table === "families";
+      return { data: single ? (hit[0] ?? null) : hit, error: null };
+    });
+    return { client, tables };
+  }
+
+  const bank = (balances: Row[] | null): typeof fetch =>
+    async (input) => {
+      const url = String(typeof input === "string" ? input : (input as Request).url);
+      if (url.includes("/balances")) {
+        return balances
+          ? new Response(JSON.stringify({ balances }), { status: 200 })
+          : new Response(JSON.stringify({ message: "nope" }), { status: 500 });
+      }
+      return new Response(JSON.stringify({ transactions: [] }), { status: 200 });
+    };
+  const run = (client: BankSyncClient, fetchImpl: typeof fetch) =>
+    syncBankTransactions({ supabase: client, familyId: "fam", userId: "user-1", config, fetchImpl, now });
+
+  it("porównuje dostępne środki z rejestrem i zapisuje saldo banku przy koncie", async () => {
+    const { client, tables } = makeStore([{ id: "acc-mbank", family_id: "fam", name: "eKonto", balance: 1000 }]);
+    const result = await run(
+      client,
+      bank([
+        { balance_type: "CLBD", balance_amount: { amount: "1100.00", currency: "PLN" } },
+        { balance_type: "ITAV", balance_amount: { amount: "1050.25", currency: "PLN" } },
+      ])
+    );
+    expect("error" in result).toBe(false);
+    if ("error" in result) return;
+    expect(result.errors).toEqual([]);
+    expect(result.balanceMismatches).toBe(1);
+    expect(result.balances).toEqual([
+      {
+        accountId: "acc-mbank",
+        accountName: "eKonto",
+        bankBalance: 1050.25,
+        balanceType: "ITAV",
+        ledgerBalance: 1000,
+        diff: 50.25,
+        stored: true,
+      },
+    ]);
+    expect(tables.accounts[0]).toMatchObject({
+      bank_balance: 1050.25,
+      bank_balance_type: "ITAV",
+      bank_balance_at: now.toISOString(),
+    });
+  });
+
+  it("zgodne saldo → zero rozjazdów; błąd endpointu sald nie psuje syncu", async () => {
+    const same = makeStore([{ id: "acc-mbank", family_id: "fam", name: "eKonto", balance: 1000 }]);
+    const ok = await run(same.client, bank([{ balance_type: "CLBD", balance_amount: { amount: "1000.004", currency: "PLN" } }]));
+    expect(ok).toMatchObject({ balanceMismatches: 0, errors: [] });
+    expect("balances" in ok && ok.balances[0]).toMatchObject({ diff: 0, balanceType: "CLBD" });
+
+    const failing = makeStore([{ id: "acc-mbank", family_id: "fam", name: "eKonto", balance: 1000 }]);
+    const result = await run(failing.client, bank(null));
+    expect(result).toMatchObject({ balances: [], balanceMismatches: 0, errors: [], accountsSynced: 1 });
+    expect(failing.tables.accounts[0]).not.toHaveProperty("bank_balance");
+  });
+});
+
 describe("syncBankTransactions — przelewy własne", () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const config = { appId: "app-1", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };

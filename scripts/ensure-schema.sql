@@ -12,6 +12,12 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 ALTER TABLE accounts
   ADD COLUMN IF NOT EXISTS on_budget boolean NOT NULL DEFAULT true;
 
+-- 022: saldo według banku (Enable Banking) do porównania z rejestrem
+ALTER TABLE accounts
+  ADD COLUMN IF NOT EXISTS bank_balance numeric,
+  ADD COLUMN IF NOT EXISTS bank_balance_type text,
+  ADD COLUMN IF NOT EXISTS bank_balance_at timestamptz;
+
 ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_type_check;
 
 DO $$

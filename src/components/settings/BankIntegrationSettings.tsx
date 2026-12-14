@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { formatCurrency } from "@/lib/format";
 
 type BankAccount = { uid: string; iban: string | null; name: string | null; currency: string | null };
 
@@ -202,6 +203,8 @@ export function BankIntegrationSettings() {
       confirmed?: number;
       released?: number;
       transfersPaired?: number;
+      balanceMismatches?: number;
+      balances?: Array<{ accountName: string | null; diff: number }>;
       errors: string[];
     }) => {
       if (data.imported > 0) {
@@ -223,6 +226,20 @@ export function BankIntegrationSettings() {
       }
       if (data.duplicates) {
         toast.info(`Pominięto ${data.duplicates} płatności, które są już w budżecie jako paragony (np. Lidl)`);
+      }
+      if (data.balanceMismatches) {
+        const first = (data.balances ?? []).find((check) => Math.abs(check.diff) >= 0.01);
+        const detail = first
+          ? ` — ${first.accountName ?? "konto"}: ${first.diff > 0 ? "brakuje" : "za dużo"} ${formatCurrency(Math.abs(first.diff))}`
+          : "";
+        toast.warning(
+          `Saldo w aplikacji różni się od banku na ${data.balanceMismatches} ${
+            data.balanceMismatches === 1 ? "koncie" : "kontach"
+          }${detail}. Uzgodnij w Kontach.`,
+          { duration: 15000 }
+        );
+      } else if (data.balances?.length) {
+        toast.success("Salda kont zgadzają się z bankiem");
       }
       if (data.errors?.length) {
         const detail = data.errors[0] ? ` — ${data.errors[0].slice(0, 160)}` : "";

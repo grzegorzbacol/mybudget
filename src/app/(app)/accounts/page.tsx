@@ -27,7 +27,8 @@ import {
 } from "@/components/ui/select";
 import { useFamily } from "@/hooks/use-family";
 import { createClient } from "@/lib/supabase/client";
-import { formatCurrency, formatTransactionCount, getCurrentYearMonth, todayIso } from "@/lib/format";
+import { formatCurrency, formatDateShort, formatTransactionCount, getCurrentYearMonth, todayIso } from "@/lib/format";
+import { BALANCE_TYPE_LABELS } from "@/lib/enable-banking-balance-labels";
 import { accountFlowsFromTransactions, accountsAsOfMonth } from "@/lib/account-balances";
 import { checkBudgetMonthAccounts, isOnBudget } from "@/lib/budget";
 import { accountsWithCreditTruth, CREDIT_OVERPAY_MESSAGE, creditLedgerWouldGoPositive } from "@/lib/credit-cards";
@@ -290,10 +291,19 @@ export default function AccountsPage() {
       .map(([date, balance]) => ({ date, balance }));
   })();
 
+  const openReconcile = (shown: Account, prefill: number) => {
+    setReconcileOpen(shown);
+    setNewBalance(String(prefill));
+  };
+
   const renderAccount = (account: Account) => {
     const shown = truthById.get(account.id) ?? account;
     const liability = isLiabilityType(account.type);
     const balance = displayBalance(shown);
+    const bankBalance =
+      account.bank_balance === null || account.bank_balance === undefined ? null : Number(account.bank_balance);
+    const bankDiff = bankBalance === null ? null : Math.round((bankBalance - Number(shown.balance)) * 100) / 100;
+    const bankMismatch = bankDiff !== null && Math.abs(bankDiff) >= 0.01;
     return (
       <Card key={account.id} className={cn(selected?.id === account.id && "ring-2 ring-primary/40")}>
         <CardContent className="p-4">
@@ -327,10 +337,7 @@ export default function AccountsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setReconcileOpen(shown);
-                  setNewBalance(String(shown.balance));
-                }}
+                onClick={() => openReconcile(shown, Number(shown.balance))}
               >
                 Uzgodnij
               </Button>
@@ -344,6 +351,38 @@ export default function AccountsPage() {
               </Button>
             </div>
           </div>
+          {bankBalance !== null && bankDiff !== null && (
+            <div
+              className={cn(
+                "mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm",
+                bankMismatch ? "bg-warning/10 text-foreground" : "bg-muted/60 text-muted-foreground"
+              )}
+              data-testid={`bank-balance-${account.id}`}
+            >
+              <span className="min-w-0">
+                {bankMismatch ? (
+                  <>
+                    <strong>Bank: {formatCurrency(bankBalance)}</strong>
+                    {" · "}
+                    {bankDiff > 0 ? "w aplikacji brakuje" : "w aplikacji za dużo"}{" "}
+                    <span className="tnum font-semibold">{formatCurrency(Math.abs(bankDiff))}</span>
+                  </>
+                ) : (
+                  <>Zgodne z bankiem ({formatCurrency(bankBalance)})</>
+                )}
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {BALANCE_TYPE_LABELS[account.bank_balance_type ?? ""] ?? "saldo"}
+                  {account.bank_balance_at ? `, ${formatDateShort(todayIso(new Date(account.bank_balance_at)))}` : ""}
+                </span>
+              </span>
+              {bankMismatch && (
+                <Button size="sm" variant="secondary" onClick={() => openReconcile(shown, bankBalance)}>
+                  Uzgodnij do banku
+                </Button>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     );
@@ -605,8 +644,22 @@ export default function AccountsPage() {
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Wpisz saldo z wyciągu. Różnica zostanie zapisana jako korekta (uzgodniona). W rejestrze oznaczaj transakcje jako C/U.
+              Wpisz saldo z wyciągu. Różnica zostanie zapisana jako korekta „Korekta salda” z dzisiejszą datą — nie liczy
+              się jako wydatek ani przychód.
             </p>
+            {reconcileOpen?.bank_balance !== null && reconcileOpen?.bank_balance !== undefined && (
+              <p className="text-sm">
+                Saldo według banku z ostatniej synchronizacji: <strong>{formatCurrency(Number(reconcileOpen.bank_balance))}</strong>
+                {" "}
+                <button
+                  type="button"
+                  className="text-primary underline-offset-2 hover:underline"
+                  onClick={() => setNewBalance(String(Number(reconcileOpen.bank_balance)))}
+                >
+                  wstaw
+                </button>
+              </p>
+            )}
             <div>
               <Label>Saldo z wyciągu</Label>
               <Input

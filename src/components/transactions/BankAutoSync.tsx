@@ -35,13 +35,19 @@ export function BankAutoSync() {
     })
       .then((res) =>
         res.ok
-          ? (res.json() as Promise<Partial<Record<(typeof CHANGE_COUNTERS)[number], number>>>)
+          ? (res.json() as Promise<
+              Partial<Record<(typeof CHANGE_COUNTERS)[number], number>> & { balances?: unknown[] }
+            >)
           : null
       )
       .then((data) => {
+        if (cancelled) return;
         const changed = CHANGE_COUNTERS.some((key) => (data?.[key] ?? 0) > 0);
-        if (!cancelled && changed) {
+        if (changed) {
           queryClient.invalidateQueries();
+        } else if (Array.isArray(data?.balances) && data.balances.length > 0) {
+          // Nowe saldo z banku przy koncie — strona Konta pokazuje różnicę.
+          queryClient.invalidateQueries({ queryKey: ["accounts"] });
         }
       })
       .catch(() => undefined);
