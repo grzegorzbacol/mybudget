@@ -6,7 +6,8 @@ function collapseWs(value: string): string {
 const BANK_OPERATION_TYPE =
   /przy\s+u[żz]yciu\s+karty|przelew|zewn[ęe]trzny|wewn[ęe]trzny|blik|wyp[łl]ata|wp[łl]ata|op[łl]ata|prowizja|zwrot|zakup|uznanie|obci[ąa][żz]enie|do[łl]adowanie|p[łl]atno[śs][ćc]/i;
 
-const IMPORT_PLACEHOLDER_MEMO = /^import\s+(mbank|pko|ing|csv|ofx)$/i;
+/** „Import mBank", „Import Revolut (TOPUP, zlecono 2026-12-03)" — notatka zastępcza, nie opis z banku. */
+const IMPORT_PLACEHOLDER_MEMO = /^import\s+(mbank|pko|ing|csv|ofx|revolut)(\s*\([^)]*\))?$/i;
 
 /** Polish account / IBAN / card-style tokens (often prefixed with `'` in CSV). */
 function isAccountLike(segment: string): boolean {

@@ -304,6 +304,76 @@ describe("bank CSV import", () => {
     ]);
   });
 
+  describe("Revolut", () => {
+    const header = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance";
+
+    it("is detected by its header and takes Description as payee, Completed Date as date", () => {
+      expect(detectBankFormat(header.split(","))).toBe("revolut");
+      const csv = `${header}
+TOPUP,Current,2026-12-03 09:12:44,2026-12-03 09:12:45,Apple Pay Top-Up by *7118,300.00,0.00,PLN,COMPLETED,812.34
+TRANSFER,Current,2026-12-05 18:01:02,2026-12-05 18:01:03,Payment from Grzegorz Jacek Bacol,32.89,0.00,PLN,COMPLETED,845.23
+CARD_PAYMENT,Current,2026-12-04 20:15:10,2026-12-06 03:00:00,Lidl,-87.43,0.00,PLN,COMPLETED,757.80
+`;
+      expect(parseBankCsv(csv)).toEqual([
+        { date: "2026-12-03", payee: "Apple Pay Top-Up by *7118", amount: 300, memo: "Import Revolut (TOPUP)" },
+        {
+          date: "2026-12-05",
+          payee: "Payment from Grzegorz Jacek Bacol",
+          amount: 32.89,
+          memo: "Import Revolut (TRANSFER)",
+        },
+        {
+          date: "2026-12-06",
+          payee: "Lidl",
+          amount: -87.43,
+          memo: "Import Revolut (CARD_PAYMENT, zlecono 2026-12-04)",
+          startedDate: "2026-12-04",
+        },
+      ]);
+    });
+
+    it("skips pending, reverted and foreign-currency rows and adds a separate fee row", () => {
+      const csv = `${header}
+CARD_PAYMENT,Current,2026-12-07 10:00:00,,Zabka,-15.20,0.00,PLN,PENDING,742.60
+CARD_PAYMENT,Current,2026-12-07 11:00:00,2026-12-07 11:00:01,Allegro,-49.99,0.00,PLN,REVERTED,742.60
+CARD_PAYMENT,Current,2026-12-07 12:00:00,2026-12-07 12:00:01,Amazon,-12.99,0.00,EUR,COMPLETED,100.00
+ATM,Current,2026-12-07 13:00:00,2026-12-07 13:00:01,Bankomat Euronet,-200.00,2.50,PLN,COMPLETED,540.10
+`;
+      expect(parseBankCsv(csv)).toEqual([
+        { date: "2026-12-07", payee: "Bankomat Euronet", amount: -200, memo: "Import Revolut (ATM)" },
+        { date: "2026-12-07", payee: "Opłata Revolut: Bankomat Euronet", amount: -2.5, memo: "Import Revolut (FEE ATM)" },
+      ]);
+    });
+
+    it("falls back to the operation type when Description is empty and never yields 'Import CSV'", () => {
+      const csv = `${header}
+EXCHANGE,Current,2026-12-08 10:00:00,2026-12-08 10:00:00,,-50.00,0.00,PLN,COMPLETED,490.10
+`;
+      expect(parseBankCsv(csv)).toEqual([
+        { date: "2026-12-08", payee: "EXCHANGE", amount: -50, memo: "Import Revolut (EXCHANGE)" },
+      ]);
+    });
+
+    it("re-import repairs an old 'Import CSV' row stored under the Started Date", () => {
+      const plan = planImportedPayeeUpdates(
+        [
+          {
+            date: "2026-12-06",
+            payee: "Lidl",
+            amount: -87.43,
+            memo: "Import Revolut (CARD_PAYMENT, zlecono 2026-12-04)",
+            startedDate: "2026-12-04",
+          },
+        ],
+        [{ id: "tx-old", date: "2026-12-04", amount: -87.43, payee: "Import CSV" }]
+      );
+      expect(plan.updates).toEqual([
+        { id: "tx-old", payee: "Lidl", memo: "Import Revolut (CARD_PAYMENT, zlecono 2026-12-04)" },
+      ]);
+      expect(plan.inserts).toEqual([]);
+    });
+  });
+
   it("updates generic imported payees on re-import instead of duplicating them", () => {
     const plan = planImportedPayeeUpdates(
       [

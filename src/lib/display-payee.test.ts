@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   displayPayee,
   importPayeeFields,
+  isGenericBankPayee,
   isGenericCardPayee,
   parseBankDescription,
   pickRichestDescription,
@@ -129,6 +130,13 @@ describe("repairStoredPayee", () => {
         memo: "PRZY UŻYCIU KARTY;ZABKA ZD466 K.2 /RUDA SLASK",
       },
     ]);
+  });
+
+  it("treats Revolut placeholder memos as generic, but not real Revolut descriptions", () => {
+    expect(isGenericBankPayee("Import Revolut")).toBe(true);
+    expect(isGenericBankPayee("Import Revolut (TOPUP, zlecono 2026-12-03)")).toBe(true);
+    expect(isGenericBankPayee("Apple Pay Top-Up by *7118")).toBe(false);
+    expect(isGenericBankPayee("Payment from Grzegorz Jacek Bacol")).toBe(false);
   });
 
   it("flags generic card titles used by the re-import banner", () => {
