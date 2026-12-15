@@ -13,6 +13,8 @@ import {
   type BankSyncClient,
 } from "@/lib/enable-banking-sync";
 
+export const dynamic = "force-dynamic";
+
 const saveSchema = z.union([
   z.object({
     connection_id: z.string().min(1),

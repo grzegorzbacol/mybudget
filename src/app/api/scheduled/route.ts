@@ -6,6 +6,8 @@ import { isMissingRelationError } from "@/lib/schema";
 import { insertRowWithSchemaRepair } from "@/lib/schema-write";
 import { scheduledSchema } from "@/lib/validators";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const ctx = await getAuthContext();
   if ("error" in ctx) {

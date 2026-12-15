@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { planStoredPayeeRepairs } from "@/lib/display-payee";
 import { summarizeGenericPayees, type StoredPayeeRow } from "@/lib/repair-payees";
 
+export const dynamic = "force-dynamic";
+
 const PAGE = 1000;
 
 async function loadFamilyPayees(

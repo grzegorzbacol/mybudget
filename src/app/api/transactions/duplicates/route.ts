@@ -3,6 +3,8 @@ import { getAuthContext } from "@/lib/api-helpers";
 import { isMissingRelationError, isSchemaLagError } from "@/lib/schema";
 import { findImportDuplicatePairs, type DuplicateScanTx } from "@/lib/duplicate-scan";
 
+export const dynamic = "force-dynamic";
+
 const SCAN_LIMIT = 4000;
 
 export async function GET() {

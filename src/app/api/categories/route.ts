@@ -7,6 +7,8 @@ import { insertRowWithSchemaRepair } from "@/lib/schema-write";
 import { paymentCategoryVisibleName } from "@/lib/credit-cards";
 import { categorySchema } from "@/lib/validators";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const ctx = await getAuthContext();
   if ("error" in ctx) {

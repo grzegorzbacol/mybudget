@@ -15,6 +15,8 @@ import {
   type BankSyncClient,
 } from "@/lib/enable-banking-sync";
 
+export const dynamic = "force-dynamic";
+
 const bodySchema = z.object({
   aspsp_name: z.string().min(1).max(120).optional(),
   aspsp_country: z.string().length(2).optional(),

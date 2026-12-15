@@ -10,6 +10,8 @@ import { replaceCategorySplits } from "@/lib/category-splits";
 import { updateRowWithSchemaRepair } from "@/lib/schema-write";
 import { updateTransferRow } from "@/lib/transfer-write";
 
+export const dynamic = "force-dynamic";
+
 type CreditPatchRow = {
   id: string;
   amount: number;

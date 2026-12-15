@@ -7,6 +7,8 @@ import type { BudgetCategory } from "@/lib/types";
 import { isMissingRelationError, isSchemaLagError } from "@/lib/schema";
 import type { Account, LedgerTransaction, MonthlyReport } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 type ReportTx = LedgerTransaction & { added_by?: string | null };
 
 export async function GET(request: Request) {

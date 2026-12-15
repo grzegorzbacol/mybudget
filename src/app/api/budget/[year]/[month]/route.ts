@@ -3,6 +3,8 @@ import { isValidYearMonth } from "@/lib/money";
 import { getAuthContext } from "@/lib/api-helpers";
 import { budgetMonthFromCore, loadFamilyBudgetCore } from "@/lib/budget-read";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ year: string; month: string }> | { year: string; month: string } }

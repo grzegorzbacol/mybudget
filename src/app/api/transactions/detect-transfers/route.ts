@@ -8,6 +8,8 @@ import { pairOwnTransfers } from "@/lib/transfer-autopair";
 import { routeVatTransfers } from "@/lib/subaccount-transfers";
 import { updateTransferRow } from "@/lib/transfer-write";
 
+export const dynamic = "force-dynamic";
+
 const SCAN_LIMIT = 4000;
 
 const applySchema = z.union([

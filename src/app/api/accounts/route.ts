@@ -7,6 +7,8 @@ import { ensureCreditPaymentCategoryForAccount } from "@/lib/credit-cards-write"
 import { accountSchema } from "@/lib/validators";
 import { ACCOUNT_TYPE_META } from "@/lib/wealth";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const ctx = await getAuthContext();
   if ("error" in ctx) {

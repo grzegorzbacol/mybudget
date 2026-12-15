@@ -24,6 +24,8 @@ import {
 } from "@/lib/savings";
 import type { Goal } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   const started = Date.now();
   const deadlineAt = started + CASHFLOW_RESPONSE_BUDGET_MS;

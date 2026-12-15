@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { bankSyncStub } from "@/lib/bank-sync";
 import { getAuthContext } from "@/lib/api-helpers";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   const ctx = await getAuthContext();
   if ("error" in ctx) {
