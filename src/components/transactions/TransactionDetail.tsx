@@ -20,6 +20,7 @@ import { formatCurrency } from "@/lib/format";
 import { displayPayee } from "@/lib/display-payee";
 import { cn } from "@/lib/utils";
 import { isExpenseCategory, isTransferTx } from "@/lib/budget";
+import { needsCardTopUpSource } from "@/lib/transfer-scan";
 import { isOpeningBalanceTx } from "@/lib/opening-balance";
 import { transferDirectionLabel } from "@/lib/transaction-list";
 import type { Account, BudgetCategory, FamilyMember, Transaction } from "@/lib/types";
@@ -207,6 +208,7 @@ function TransactionDetailBody({
   const showRawPayee = title !== transaction.payee && transaction.memo !== transaction.payee;
   const envelopeSplitList = showEnvelopeSplitList(categorySplits);
   const subaccountKind = needsSubaccountTarget(transaction);
+  const cardTopUp = needsCardTopUpSource(transaction);
 
   return (
     <div className="mt-4 space-y-4" data-testid="transaction-detail">
@@ -244,6 +246,10 @@ function TransactionDetailBody({
           accounts={accounts ?? []}
           onDone={onClose}
         />
+      )}
+
+      {cardTopUp && !subaccountKind && (
+        <CardTopUpSourcePanel transaction={transaction} accounts={accounts ?? []} onDone={onClose} />
       )}
 
       {transaction.payment_unconfirmed && (
@@ -422,6 +428,73 @@ function TransactionDetailBody({
  * wskazuje konto, a wiersz staje się transferem: −X to wpłata na tamto konto,
  * +X powrót z niego. Przelew VAT ma stałe konto docelowe — Subkonto VAT.
  */
+/**
+ * Zasilenie kartą („Apple Pay Top-Up by *7118”), dla którego automat nie ustalił
+ * konta źródłowego: użytkownik wskazuje konto, wiersz staje się transferem.
+ * Końcówkę karty warto też wpisać przy koncie (Konta → Edytuj), żeby następne
+ * zasilenia parowały się same.
+ */
+function CardTopUpSourcePanel({
+  transaction,
+  accounts,
+  onDone,
+}: {
+  transaction: Transaction;
+  accounts: Array<Pick<Account, "id" | "name" | "type">>;
+  onDone: () => void;
+}) {
+  const createTransfer = useCreateTransfer();
+  const candidates = accounts.filter((account) => account.id !== transaction.account_id && account.type !== "cash");
+  const [sourceId, setSourceId] = useState(candidates.length === 1 ? candidates[0]!.id : "");
+  const source = candidates.find((account) => account.id === sourceId);
+
+  const saveAsTransfer = async () => {
+    if (!sourceId || !transaction.account_id) return;
+    try {
+      await createTransfer.mutateAsync({
+        from_account_id: sourceId,
+        to_account_id: transaction.account_id,
+        amount: Math.abs(transaction.amount),
+        date: transaction.date,
+        memo: [transaction.payee, transaction.memo].filter(Boolean).join(" · "),
+        cleared: transaction.cleared !== false,
+        category_id: null,
+        replace_transaction_id: transaction.id,
+      });
+      onDone();
+    } catch {
+      /* toast from hook */
+    }
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-sm">
+      <p className="font-medium text-destructive">Zasilenie kartą — to nie jest przychód</p>
+      <p className="text-muted-foreground">
+        Wpłata kartą (Apple Pay) z innego Twojego konta. Wskaż konto, z którego przyszła; żeby następne
+        zasilenia tą kartą parowały się same, wpisz jej końcówkę przy tym koncie (Konta → Edytuj → Końcówki kart).
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Select value={sourceId} onValueChange={setSourceId}>
+          <SelectTrigger className="min-w-[200px] flex-1" aria-label="Konto źródłowe zasilenia">
+            <SelectValue placeholder="Konto, z którego przyszły" />
+          </SelectTrigger>
+          <SelectContent>
+            {candidates.map((account) => (
+              <SelectItem key={account.id} value={account.id}>
+                🏦 {account.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button size="sm" disabled={!source || createTransfer.isPending} onClick={saveAsTransfer}>
+          {createTransfer.isPending ? "Zapisywanie…" : "Zapisz jako transfer"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function SubaccountTargetPanel({
   kind,
   transaction,
