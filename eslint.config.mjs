@@ -7,6 +7,7 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "node_modules/**",
+    "deps.nosync/**",
     "public/sw.js",
     "public/sw.js.map",
     "playwright-report/**",
