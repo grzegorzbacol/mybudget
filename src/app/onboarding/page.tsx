@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,15 +70,11 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
 
 export default function OnboardingPage() {
   const [familyName, setFamilyName] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
-  const [loading, setLoading] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
-
-  useEffect(() => {
-    const code = searchParams.get("code");
-    if (code) setInviteCode(code);
-  }, [searchParams]);
+  // Kod z linku zaproszenia (/onboarding?code=…) jako wartość startowa pola.
+  const [inviteCode, setInviteCode] = useState(() => searchParams.get("code") ?? "");
+  const [loading, setLoading] = useState(false);
 
   const createFamily = async () => {
     setLoading(true);
