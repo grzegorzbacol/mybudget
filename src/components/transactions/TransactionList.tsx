@@ -732,14 +732,9 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         )}
       </div>
 
-      <PlanForm
-        open={planOpen}
-        onOpenChange={(open) => {
-          setPlanOpen(open);
-          if (!open) setEditingRule(null);
-        }}
-        editRule={editingRule}
-      />
+      {/* editingRule ustawia openPlan przy każdym otwarciu; zostaje przy zamykaniu, żeby pola
+          nie znikały w trakcie animacji. */}
+      <PlanForm open={planOpen} onOpenChange={setPlanOpen} editRule={editingRule} />
 
       <TransactionDetail
         transaction={detail}
