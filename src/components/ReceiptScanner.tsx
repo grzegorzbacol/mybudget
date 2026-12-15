@@ -108,7 +108,6 @@ export function ReceiptScanner({ open, onOpenChange }: ReceiptScannerProps) {
   useEffect(() => {
     if (!open) stopCamera();
     return () => stopCamera();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const startCamera = async () => {
