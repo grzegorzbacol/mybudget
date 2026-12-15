@@ -4,6 +4,8 @@ import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { deleteLidlIntegration, loadLidlIntegration, saveLidlIntegration, type LidlSyncClient } from "@/lib/lidl-sync";
 
+export const dynamic = "force-dynamic";
+
 const saveSchema = z.object({
   refresh_token: z.string().min(10, "Wklej refresh token z Lidl Plus"),
   account_id: z.string().uuid("Wybierz konto"),

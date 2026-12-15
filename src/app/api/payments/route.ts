@@ -14,6 +14,8 @@ import {
 import { isMissingRelationError, isScheduledIdSchemaError, writeErrorMessage } from "@/lib/schema";
 import type { PaymentsBoard, ScheduledOccurrence, ScheduledTransaction } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 const POSTGREST_RELOAD_WAIT_MS = 350;
 
 function wait(ms: number) {

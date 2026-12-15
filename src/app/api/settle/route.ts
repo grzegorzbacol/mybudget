@@ -5,6 +5,8 @@ import { todayIso } from "@/lib/format";
 import { computeMemberNets, pairwiseDebts } from "@/lib/splits";
 import { z } from "zod";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const ctx = await getAuthContext();
   if ("error" in ctx) {

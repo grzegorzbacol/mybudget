@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthContext } from "@/lib/api-helpers";
 
+export const dynamic = "force-dynamic";
+
 const TABLES = [
   "accounts",
   "budget_categories",

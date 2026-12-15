@@ -4,6 +4,8 @@ import { isMissingRelationError, isSchemaLagError } from "@/lib/schema";
 import { buildYearlyReport } from "@/lib/yearly-report";
 import type { Account, BudgetCategory, LedgerTransaction } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 const TX_SELECT = "id, account_id, category_id, amount, date, payee, memo, transfer_account_id, transfer_id";
 
 /** Cały rok w jednym zapytaniu: przychody, wydatki, struktura, zestawienie miesięczne. */

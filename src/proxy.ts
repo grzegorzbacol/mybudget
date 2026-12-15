@@ -20,7 +20,7 @@ function redirectTo(request: NextRequest, pathname: string, next?: string) {
   return NextResponse.redirect(url);
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const started = Date.now();
   let supabaseResponse = NextResponse.next({ request });
   const { pathname } = request.nextUrl;
@@ -91,6 +91,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icons|manifest.json|sw.js|workbox|api/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icons|manifest.json|sw.js|swe-worker|api/).*)",
   ],
 };
