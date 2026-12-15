@@ -1,4 +1,5 @@
 import type { Account } from "@/lib/types";
+import { normalizeCardEnding } from "@/lib/card-endings";
 import { isMissingRelationError, isSchemaLagError } from "@/lib/schema";
 import { removeCreditPaymentCategory } from "@/lib/credit-cards-write";
 import {
@@ -98,7 +99,12 @@ export type AccountUpdateInput = {
   name?: string;
   type?: string;
   on_budget?: boolean;
+  /** Końcówki kart (4 cyfry) — zasilenia „Top-Up by *dddd” z nich to transfery z tego konta. */
+  card_endings?: string[];
 };
+
+/** Kolumny dodane po 001, których może brakować na żywej bazie — zapis bez nich z ostrzeżeniem. */
+const OPTIONAL_ACCOUNT_COLUMNS = ["on_budget", "card_endings"] as const;
 
 export type AccountPatchResult =
   | { ok: true; row: Record<string, unknown> }
@@ -116,6 +122,15 @@ export function accountPatchRow(input: AccountUpdateInput): AccountPatchResult {
   }
   if (typeof input.on_budget === "boolean") {
     row.on_budget = input.on_budget;
+  }
+  if (Array.isArray(input.card_endings)) {
+    const endings: string[] = [];
+    for (const value of input.card_endings) {
+      const ending = normalizeCardEnding(value);
+      if (!ending) return { ok: false, error: `Końcówka karty to 4 cyfry (np. 7118), nie „${String(value)}”` };
+      if (!endings.includes(ending)) endings.push(ending);
+    }
+    row.card_endings = endings;
   }
   if (Object.keys(row).length === 0) {
     return { ok: false, error: "Brak zmian" };
@@ -163,12 +178,16 @@ export async function updateAccountRow(
   }
 
   const message = result.error?.message ?? firstMessage;
-  if (isSchemaLagError(message) && /on_budget/i.test(message) && "on_budget" in patch.row) {
+  const missing = isSchemaLagError(message)
+    ? OPTIONAL_ACCOUNT_COLUMNS.filter((col) => col in patch.row && new RegExp(`\\b${col}\\b`, "i").test(message))
+    : [];
+  if (missing.length > 0) {
     const rest = { ...patch.row };
-    delete rest.on_budget;
+    for (const col of missing) delete rest[col];
+    const columns = missing.join(", ");
     if (Object.keys(rest).length === 0) {
       return {
-        error: "Nie udało się zapisać on_budget — zredeployuj Coolify, żeby dociągnąć schemat.",
+        error: `Nie udało się zapisać ${columns} — zredeployuj Coolify, żeby dociągnąć schemat (migracje 008/023).`,
         status: 500,
       };
     }
@@ -176,7 +195,7 @@ export async function updateAccountRow(
     if (!stripped.error && stripped.data) {
       return {
         account: stripped.data as Account,
-        warning: "Zapisano bez kolumny on_budget — zredeployuj Coolify, żeby dociągnąć schemat.",
+        warning: `Zapisano bez kolumny ${columns} — zredeployuj Coolify, żeby dociągnąć schemat.`,
       };
     }
     return { error: stripped.error?.message ?? message, status: 500 };

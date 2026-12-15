@@ -100,10 +100,13 @@ export const accountUpdateSchema = z
     name: z.string().min(1).optional(),
     type: accountSchema.shape.type.optional(),
     on_budget: z.boolean().optional(),
+    /** Końcówki kart tego konta (4 cyfry); pusta lista czyści. */
+    card_endings: z.array(z.string().max(16)).max(20).optional(),
   })
-  .refine((value) => value.name != null || value.type != null || value.on_budget != null, {
-    message: "Brak zmian",
-  });
+  .refine(
+    (value) => value.name != null || value.type != null || value.on_budget != null || value.card_endings != null,
+    { message: "Brak zmian" }
+  );
 
 export const goalSchema = z.object({
   category_id: z.string().uuid(),

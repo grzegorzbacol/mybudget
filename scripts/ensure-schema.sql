@@ -18,6 +18,10 @@ ALTER TABLE accounts
   ADD COLUMN IF NOT EXISTS bank_balance_type text,
   ADD COLUMN IF NOT EXISTS bank_balance_at timestamptz;
 
+-- 023: końcówki kart przypisane do konta (zasilenia kartą jako transfer)
+ALTER TABLE accounts
+  ADD COLUMN IF NOT EXISTS card_endings text[];
+
 ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_type_check;
 
 DO $$
@@ -454,6 +458,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS budget_categories_payment_account_uidx
 
 -- Data startu budżetu (migracja 018) — boot mógł ją pominąć, zawsze dociągaj.
 ALTER TABLE public.families ADD COLUMN IF NOT EXISTS start_date date;
+
+-- 024: domyślne konto zasileń kartą (top-up na Revolucie = transfer z tego konta)
+ALTER TABLE public.families
+  ADD COLUMN IF NOT EXISTS card_topup_account_id uuid REFERENCES public.accounts(id) ON DELETE SET NULL;
 
 -- Dziennik aktywności (migracja 019): ślad po każdej zmianie i imporcie.
 CREATE TABLE IF NOT EXISTS public.activity_log (

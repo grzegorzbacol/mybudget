@@ -71,6 +71,32 @@ export function isCardTopUpInflow(tx: Pick<TransferScanTx, "amount" | "payee" | 
   return tx.amount > 0 && CARD_TOPUP_INFLOW_RE.test(textOf(tx));
 }
 
+/** Końcówka karty w opisie zasilenia: „…Top-Up by *7118”, „**** 7118”. */
+const CARD_TOPUP_LAST4_RE = /(?:\*+|x{2,}|•+)\s?(\d{4})(?!\d)/i;
+
+/** Ostatnie 4 cyfry karty, którą zasilono konto; null, gdy wpływ nie jest top-upem albo nie podaje karty. */
+export function cardTopUpLast4(tx: Pick<TransferScanTx, "amount" | "payee" | "memo">): string | null {
+  if (!isCardTopUpInflow(tx)) return null;
+  const match = CARD_TOPUP_LAST4_RE.exec(textOf(tx));
+  return match ? match[1]! : null;
+}
+
+/**
+ * Zasilenie kartą, które w rejestrze wciąż jest przychodem: autopara nie
+ * ustaliła konta źródłowego (brak obciążenia, mapy kart i domyślnego konta) —
+ * czeka, aż użytkownik wskaże konto (oznaczenie w liście).
+ */
+export function needsCardTopUpSource(tx: {
+  amount: number;
+  payee?: string | null;
+  memo?: string | null;
+  transfer_id?: string | null;
+  transfer_account_id?: string | null;
+}): boolean {
+  if (isTransferTx(tx)) return false;
+  return isCardTopUpInflow({ amount: tx.amount, payee: tx.payee ?? "", memo: tx.memo });
+}
+
 /** Obciążenie karty u operatora, którego się zasila („REVOLUT**1234*”). */
 export function isCardTopUpCharge(tx: Pick<TransferScanTx, "amount" | "payee" | "memo">): boolean {
   return tx.amount < 0 && CARD_TOPUP_COUNTERPARTY_RE.test(textOf(tx));

@@ -62,6 +62,15 @@ describe("accountPatchRow", () => {
     expect(accountPatchRow({ name: "   " })).toEqual({ ok: false, error: "Nazwa nie może być pusta" });
     expect(accountPatchRow({})).toEqual({ ok: false, error: "Brak zmian" });
   });
+
+  it("normalizuje końcówki kart i odrzuca wpis, który nie jest 4 cyframi", () => {
+    expect(accountPatchRow({ card_endings: [" *7118", "1234", "7118"] })).toEqual({
+      ok: true,
+      row: { card_endings: ["7118", "1234"] },
+    });
+    expect(accountPatchRow({ card_endings: [] })).toEqual({ ok: true, row: { card_endings: [] } });
+    expect(accountPatchRow({ card_endings: ["71"] })).toMatchObject({ ok: false });
+  });
 });
 
 describe("updateAccountRow", () => {
@@ -157,6 +166,50 @@ describe("updateAccountRow", () => {
     });
     expect(result.account).toMatchObject({ id: "a1", on_budget: false });
     expect(calls).toBe(2);
+  });
+
+  it("stary schemat bez accounts.card_endings: zapisuje resztę i ostrzega", async () => {
+    vi.resetModules();
+    vi.doMock("./ensure-schema", () => ({
+      applyEnsureSchema: vi.fn().mockResolvedValue({ ok: false, applied: 0, error: "must be owner of table accounts" }),
+    }));
+    const { updateAccountRow } = await import("./accounts");
+    const rows: Record<string, unknown>[] = [];
+    const supabase = {
+      from: () => ({
+        update: (row: Record<string, unknown>) => ({
+          eq: () => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: async () => {
+                  rows.push(row);
+                  if ("card_endings" in row) {
+                    return {
+                      data: null,
+                      error: { message: "Could not find the 'card_endings' column of 'accounts' in the schema cache" },
+                    };
+                  }
+                  return { data: { id: "a1", name: row.name }, error: null };
+                },
+              }),
+            }),
+          }),
+        }),
+      }),
+    };
+    const result = await updateAccountRow(supabase, {
+      familyId: "fam",
+      accountId: "a1",
+      name: "mBank eKonto",
+      card_endings: ["7118"],
+    });
+    expect(result.account).toMatchObject({ id: "a1", name: "mBank eKonto" });
+    expect(result.warning).toContain("card_endings");
+    expect(rows.at(-1)).toEqual({ name: "mBank eKonto" });
+
+    const onlyCards = await updateAccountRow(supabase, { familyId: "fam", accountId: "a1", card_endings: ["7118"] });
+    expect(onlyCards).toMatchObject({ status: 500 });
+    expect(onlyCards.error).toContain("card_endings");
   });
 });
 

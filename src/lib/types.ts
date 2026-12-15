@@ -32,6 +32,8 @@ export interface Family {
   currency: string;
   /** Transakcje sprzed tej daty nie są importowane (bank, Lidl). */
   start_date?: string | null;
+  /** Konto źródłowe zasileń kartą („Top-Up by *dddd”), gdy nie wskaże go obciążenie ani mapa kart; NULL = heurystyka. */
+  card_topup_account_id?: string | null;
   created_at: string;
 }
 
@@ -59,6 +61,8 @@ export interface Account {
   /** Kod salda ISO 20022 (ITAV = dostępne, CLBD = księgowe). */
   bank_balance_type?: string | null;
   bank_balance_at?: string | null;
+  /** Końcówki kart (4 cyfry) tego konta — zasilenia „Top-Up by *dddd” z nich to transfery z tego konta. */
+  card_endings?: string[] | null;
 }
 
 export interface BudgetCategory {

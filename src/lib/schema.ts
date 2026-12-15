@@ -252,6 +252,7 @@ export const SCHEDULED_ID_SCHEMA_STATEMENTS = [
 export const ENSURE_SCHEMA_STATEMENTS = [
   `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`,
   `ALTER TABLE accounts ADD COLUMN IF NOT EXISTS on_budget boolean NOT NULL DEFAULT true`,
+  `ALTER TABLE accounts ADD COLUMN IF NOT EXISTS card_endings text[]`,
   `ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_type_check`,
   `DO $$
 BEGIN
@@ -281,6 +282,7 @@ END $$`,
   `UPDATE budget_categories SET kind = 'expense' WHERE kind = 'income' AND group_name IS DISTINCT FROM 'Przychody'`,
   `ALTER TABLE budget_allocations ADD COLUMN IF NOT EXISTS moved numeric NOT NULL DEFAULT 0`,
   `ALTER TABLE families ADD COLUMN IF NOT EXISTS start_date date`,
+  `ALTER TABLE families ADD COLUMN IF NOT EXISTS card_topup_account_id uuid REFERENCES accounts(id) ON DELETE SET NULL`,
   `ALTER TABLE transactions ADD COLUMN IF NOT EXISTS transfer_account_id uuid`,
   `ALTER TABLE transactions ADD COLUMN IF NOT EXISTS transfer_id uuid`,
   `ALTER TABLE transactions ADD COLUMN IF NOT EXISTS scheduled_id uuid`,

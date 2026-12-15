@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findTransferPairs, type TransferScanTx } from "./transfer-scan";
+import { cardTopUpLast4, findTransferPairs, type TransferScanTx } from "./transfer-scan";
 
 let seq = 0;
 function tx(partial: Partial<TransferScanTx> & { amount: number; account_id: string }): TransferScanTx {
@@ -160,5 +160,15 @@ describe("findTransferPairs — zasilenia kartą (Apple Pay Top-Up)", () => {
     expect(pairs).toHaveLength(4);
     expect(pairs.filter((p) => p.kind === "card_topup")).toHaveLength(3);
     expect(pairs.some((p) => p.out.payee === "ALLEGRO")).toBe(false);
+  });
+});
+
+describe("cardTopUpLast4", () => {
+  it("wyciąga końcówkę karty z opisu zasilenia, tylko dla wpływu top-up", () => {
+    expect(cardTopUpLast4({ amount: 300, payee: "Apple Pay Top-Up by *7118", memo: null })).toBe("7118");
+    expect(cardTopUpLast4({ amount: 50, payee: "Top-Up", memo: "**** 1234" })).toBe("1234");
+    expect(cardTopUpLast4({ amount: 50, payee: "Top-Up", memo: null })).toBeNull();
+    expect(cardTopUpLast4({ amount: -300, payee: "REVOLUT**7118*", memo: null })).toBeNull();
+    expect(cardTopUpLast4({ amount: 300, payee: "ZABKA *7118", memo: null })).toBeNull();
   });
 });
