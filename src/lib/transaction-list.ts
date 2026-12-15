@@ -218,6 +218,29 @@ export type MonthGroup<T extends LedgerTx = LedgerTx> = {
   items: T[];
 };
 
+export type LedgerSort = "date" | "amount-desc" | "amount-asc";
+
+export const LEDGER_SORT_OPTIONS: Array<{ value: LedgerSort; label: string }> = [
+  { value: "date", label: "Najnowsze" },
+  { value: "amount-desc", label: "Kwota: od największej" },
+  { value: "amount-asc", label: "Kwota: od najmniejszej" },
+];
+
+/**
+ * Kolejność wierszy listy. "date" zostawia porządek z API (najnowsze na górze);
+ * sortowanie po kwocie porównuje wartość bezwzględną (wydatek −294 zł jest „większy” niż −15 zł),
+ * a przy równych kwotach nowsze idą pierwsze. Nie modyfikuje wejścia.
+ */
+export function sortLedgerRows<T extends Pick<LedgerTx, "amount" | "date">>(rows: T[], sort: LedgerSort): T[] {
+  if (sort === "date") return rows;
+  const direction = sort === "amount-desc" ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const diff = Math.abs(Number(a.amount)) - Math.abs(Number(b.amount));
+    if (Math.abs(diff) > 0.004) return diff * direction;
+    return String(b.date).localeCompare(String(a.date));
+  });
+}
+
 export function groupTransactionsByMonth<T extends LedgerTx>(transactions: T[]): MonthGroup<T>[] {
   const groups: MonthGroup<T>[] = [];
   const index = new Map<string, number>();

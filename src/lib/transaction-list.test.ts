@@ -7,6 +7,7 @@ import {
   readAccountFilter,
   activityTransactionsHref,
   categoryTransactionsHref,
+  sortLedgerRows,
   matchesCategoryFilter,
   readLedgerPeriod,
   transactionAmountTone,
@@ -320,5 +321,26 @@ describe("opening balances in the register", () => {
     const summary = accountActivitySummary([opening, grocery]);
     expect(summary.expense).toBe(-32.4);
     expect(summary.net).toBe(-32.4);
+  });
+});
+
+describe("sortLedgerRows", () => {
+  const rows = [
+    { id: "a", amount: -15, date: "2026-12-14" },
+    { id: "b", amount: -294.36, date: "2026-12-14" },
+    { id: "c", amount: 2500, date: "2026-12-10" },
+    { id: "d", amount: -15, date: "2026-12-15" },
+  ];
+
+  it("keeps API order for date", () => {
+    expect(sortLedgerRows(rows, "date")).toBe(rows);
+  });
+
+  it("orders by absolute amount, newest first on ties, without mutating input", () => {
+    const desc = sortLedgerRows(rows, "amount-desc").map((r) => r.id);
+    const asc = sortLedgerRows(rows, "amount-asc").map((r) => r.id);
+    expect(desc).toEqual(["c", "b", "d", "a"]);
+    expect(asc).toEqual(["d", "a", "b", "c"]);
+    expect(rows.map((r) => r.id)).toEqual(["a", "b", "c", "d"]);
   });
 });

@@ -49,10 +49,13 @@ import {
   accountActivitySummary,
   CATEGORY_QUERY_PARAM,
   groupTransactionsByMonth,
+  LEDGER_SORT_OPTIONS,
+  type LedgerSort,
   matchesActivityBucket,
   matchesCategoryFilter,
   matchesLedgerKind,
   needsBudgetCategory,
+  sortLedgerRows,
   transactionAmountClass,
   transactionRegisterHint,
   transferDirectionLabel,
@@ -109,6 +112,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const [detailId, setDetailId] = useState<string | null>(() => readTransactionQueryId(searchParams));
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState(searchParams.get("filter") ?? "all");
+  const [sort, setSort] = useState<LedgerSort>("date");
   const [categoryFilter, setCategoryFilter] = useState<string | null>(
     () => categoryId ?? searchParams.get(CATEGORY_QUERY_PARAM)
   );
@@ -226,13 +230,13 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
 
   const toggleKind = (next: "income" | "expense") => setKind((prev) => (prev === next ? "all" : next));
 
-  const monthGroups = useMemo(
-    () =>
-      allMonths
-        ? groupTransactionsByMonth(visible)
-        : [{ key: "single", year: year ?? 0, month: month ?? 0, label: "", items: visible }],
-    [allMonths, visible, year, month]
-  );
+  const monthGroups = useMemo(() => {
+    // Sortowanie po kwocie działa wewnątrz miesiąca, żeby grupy zostały w porządku chronologicznym.
+    const groups = allMonths
+      ? groupTransactionsByMonth(visible)
+      : [{ key: "single", year: year ?? 0, month: month ?? 0, label: "", items: visible }];
+    return sort === "date" ? groups : groups.map((group) => ({ ...group, items: sortLedgerRows(group.items, sort) }));
+  }, [allMonths, visible, year, month, sort]);
 
   const planned = useMemo(() => {
     const range = plannedRangeForView(year, month, todayIso());
@@ -345,6 +349,18 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
             <SelectItem value="income">Przychody</SelectItem>
             <SelectItem value="transfer">Transfery</SelectItem>
             <SelectItem value="uncategorized">Bez kategorii</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={sort} onValueChange={(value) => setSort(value as LedgerSort)}>
+          <SelectTrigger className="w-[200px]" aria-label="Sortowanie">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {LEDGER_SORT_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         {categoryFilter && (
