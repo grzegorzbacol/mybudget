@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAllocateBudget } from "@/hooks/use-budget";
 import { formatCurrency, parsePolishNumber } from "@/lib/format";
 import { money } from "@/lib/money";
@@ -17,10 +17,12 @@ interface AssignedInputProps {
 export function AssignedInput({ categoryId, year, month, value, className }: AssignedInputProps) {
   const allocate = useAllocateBudget();
   const [text, setText] = useState(String(value));
-
-  useEffect(() => {
+  // Nowa wartość z budżetu (po zapisie, przeniesieniu środków) nadpisuje to, co w polu.
+  const [seenValue, setSeenValue] = useState(value);
+  if (value !== seenValue) {
+    setSeenValue(value);
     setText(String(value));
-  }, [value]);
+  }
 
   const commit = () => {
     const next = money(parsePolishNumber(text));

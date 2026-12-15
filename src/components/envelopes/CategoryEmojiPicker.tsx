@@ -69,12 +69,12 @@ export function CategoryEmojiPicker({
   const autoFromName = suggested[0] ?? null;
   const usedNameSuggestion = Boolean(autoFromName && current === autoFromName && !pickedManually);
 
+  // Pusta nazwa i domyślna ikona (np. po dodaniu koperty) odblokowują automatyczny dobór emoji.
+  const cleared = !nameHint.trim() && current === DEFAULT_CATEGORY_ICON;
+  if (cleared && pickedManually) setPickedManually(false);
   useEffect(() => {
-    if (!nameHint.trim() && normalizeCategoryIcon(value) === DEFAULT_CATEGORY_ICON) {
-      setPickedManually(false);
-      lastAutoRef.current = null;
-    }
-  }, [nameHint, value]);
+    if (cleared) lastAutoRef.current = null;
+  }, [cleared]);
 
   useEffect(() => {
     if (pickedManually) return;

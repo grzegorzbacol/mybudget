@@ -97,17 +97,28 @@ export function ReceiptScanner({ open, onOpenChange }: ReceiptScannerProps) {
     },
   });
 
-  const stopCamera = () => {
+  const stopStream = () => {
     const video = videoRef.current;
     const stream = video?.srcObject as MediaStream | null;
     stream?.getTracks().forEach((t) => t.stop());
     if (video) video.srcObject = null;
+  };
+
+  const stopCamera = () => {
+    stopStream();
     setCameraActive(false);
   };
 
+  // Otwarcie/zamknięcie arkusza zaczyna od wyłączonej kamery; sam strumień gasi efekt poniżej.
+  const [seenOpen, setSeenOpen] = useState(open);
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    setCameraActive(false);
+  }
+
   useEffect(() => {
-    if (!open) stopCamera();
-    return () => stopCamera();
+    if (!open) stopStream();
+    return () => stopStream();
   }, [open]);
 
   const startCamera = async () => {

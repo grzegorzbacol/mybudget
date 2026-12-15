@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -54,9 +54,13 @@ export function CategoryPanel({
   const allocate = useAllocateBudget();
   const moveMoney = useMoveMoney();
 
-  useEffect(() => {
+  // Inna koperta albo nowy przydział z serwera nadpisują pole „Przydziel”.
+  const assignedKey = `${row.category.id}:${row.assigned}`;
+  const [seenAssignedKey, setSeenAssignedKey] = useState(assignedKey);
+  if (assignedKey !== seenAssignedKey) {
+    setSeenAssignedKey(assignedKey);
     setAllocated(String(row.assigned));
-  }, [row.assigned, row.category.id]);
+  }
 
   const { data: transactions } = useTransactions({
     categoryId: row.category.id,
