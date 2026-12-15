@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDownLeft,
@@ -108,7 +108,8 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkCategory, setBulkCategory] = useState("");
   const txParam = searchParams.get(TRANSACTION_QUERY_PARAM);
-  const [detail, setDetail] = useState<Transaction | null>(null);
+  // Kliknięty wiersz — zapas na czas, gdy lista nie zawiera transakcji o tym id (np. inny miesiąc).
+  const [pickedDetail, setPickedDetail] = useState<Transaction | null>(null);
   const [detailId, setDetailId] = useState<string | null>(() => readTransactionQueryId(searchParams));
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState(searchParams.get("filter") ?? "all");
@@ -265,28 +266,31 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const someVisibleSelected = visible.some((t) => selected.has(t.id));
 
   const openDetail = (t: Transaction) => {
-    setDetail(t);
+    setPickedDetail(t);
     setDetailId(t.id);
     router.replace(setTransactionQueryPath(pathname, searchParams.toString(), t.id), { scroll: false });
   };
 
   const closeDetail = () => {
-    setDetail(null);
+    setPickedDetail(null);
     setDetailId(null);
     router.replace(setTransactionQueryPath(pathname, searchParams.toString(), null), { scroll: false });
   };
 
-  useEffect(() => {
+  // Zmiana ?tx= w adresie (wstecz/dalej, link) otwiera lub zamyka szczegół — synchronizacja podczas renderu.
+  const [seenTxParam, setSeenTxParam] = useState(txParam);
+  if (txParam !== seenTxParam) {
+    setSeenTxParam(txParam);
     const fromUrl = txParam?.trim() || null;
     setDetailId(fromUrl);
-    if (!fromUrl) setDetail(null);
-  }, [txParam]);
+    if (!fromUrl) setPickedDetail(null);
+  }
 
-  useEffect(() => {
-    if (!detailId) return;
-    const match = (transactions ?? []).find((t) => t.id === detailId);
-    if (match) setDetail(match);
-  }, [detailId, transactions]);
+  // Świeży obiekt z listy ma pierwszeństwo (odświeżenie po edycji), kliknięty wiersz jest zapasem.
+  const detail = detailId
+    ? ((transactions ?? []).find((t) => t.id === detailId) ??
+      (pickedDetail?.id === detailId ? pickedDetail : null))
+    : null;
 
   const toggleSelectAll = (checked: boolean | "indeterminate") => {
     if (checked) {
@@ -728,14 +732,9 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         )}
       </div>
 
-      <PlanForm
-        open={planOpen}
-        onOpenChange={(open) => {
-          setPlanOpen(open);
-          if (!open) setEditingRule(null);
-        }}
-        editRule={editingRule}
-      />
+      {/* editingRule ustawia openPlan przy każdym otwarciu; zostaje przy zamykaniu, żeby pola
+          nie znikały w trakcie animacji. */}
+      <PlanForm open={planOpen} onOpenChange={setPlanOpen} editRule={editingRule} />
 
       <TransactionDetail
         transaction={detail}

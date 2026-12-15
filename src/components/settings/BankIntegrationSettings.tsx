@@ -105,7 +105,8 @@ function formatIban(iban: string | null): string | null {
 
 export function BankIntegrationSettings() {
   const queryClient = useQueryClient();
-  // Mapowania edytowane per połączenie; serwerowe wartości są stanem początkowym.
+  // Mapowania edytowane per połączenie; dopóki użytkownik nic nie zmienił (touched),
+  // pokazujemy wartości z serwera.
   const [maps, setMaps] = useState<Record<string, Record<string, string>>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [country, setCountry] = useState("PL");
@@ -148,17 +149,8 @@ export function BankIntegrationSettings() {
     staleTime: 10 * 60 * 1000,
   });
 
-  // Mapowanie z serwera jako stan początkowy (dopóki użytkownik nic nie zmienił).
-  useEffect(() => {
-    if (!status.data) return;
-    setMaps((prev) => {
-      const next = { ...prev };
-      for (const connection of status.data.connections) {
-        if (!touched[connection.id]) next[connection.id] = connection.account_map;
-      }
-      return next;
-    });
-  }, [status.data, touched]);
+  const mapFor = (connection: BankConnection): Record<string, string> =>
+    touched[connection.id] ? (maps[connection.id] ?? {}) : connection.account_map;
 
   const connect = useMutation({
     mutationFn: async (body: { aspsp_name?: string; aspsp_country?: string; connection_id?: string }) =>
@@ -176,18 +168,22 @@ export function BankIntegrationSettings() {
   });
 
   const saveMap = useMutation({
-    mutationFn: async (connectionId: string) =>
-      readJson(
+    mutationFn: async (connectionId: string) => {
+      const connection = status.data?.connections.find((row) => row.id === connectionId);
+      const accountMap = connection ? mapFor(connection) : (maps[connectionId] ?? {});
+      return readJson(
         await fetch("/api/integrations/enablebanking", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ connection_id: connectionId, account_map: maps[connectionId] ?? {} }),
+          body: JSON.stringify({ connection_id: connectionId, account_map: accountMap }),
         })
-      ),
-    onSuccess: (_data, connectionId) => {
-      setTouched((prev) => ({ ...prev, [connectionId]: false }));
+      );
+    },
+    onSuccess: async (_data, connectionId) => {
       toast.success("Zapisano przypisanie kont");
-      queryClient.invalidateQueries({ queryKey: ["bank-integration"] });
+      // Najpierw świeży stan z serwera, potem powrót do wartości serwerowych — bez mignięcia starym mapowaniem.
+      await queryClient.invalidateQueries({ queryKey: ["bank-integration"] });
+      setTouched((prev) => ({ ...prev, [connectionId]: false }));
     },
     onError: (err) => toast.error(err.message),
   });
@@ -347,7 +343,7 @@ export function BankIntegrationSettings() {
             : daysLeft !== null && daysLeft <= 14
               ? `Zgoda PSD2 wygasa za ${daysLeft} dni — odnów połączenie.`
               : null;
-          const map = maps[connection.id] ?? {};
+          const map = mapFor(connection);
           return (
             <div key={connection.id} className="space-y-3 rounded-lg border p-3">
               <p>
@@ -399,13 +395,11 @@ export function BankIntegrationSettings() {
                         <Select
                           value={map[bankAccount.uid] ?? NONE}
                           onValueChange={(value) => {
+                            const nextMap = { ...map };
+                            if (value === NONE) delete nextMap[bankAccount.uid];
+                            else nextMap[bankAccount.uid] = value;
                             setTouched((prev) => ({ ...prev, [connection.id]: true }));
-                            setMaps((prev) => {
-                              const nextMap = { ...(prev[connection.id] ?? {}) };
-                              if (value === NONE) delete nextMap[bankAccount.uid];
-                              else nextMap[bankAccount.uid] = value;
-                              return { ...prev, [connection.id]: nextMap };
-                            });
+                            setMaps((prev) => ({ ...prev, [connection.id]: nextMap }));
                           }}
                         >
                           <SelectTrigger className="w-56">

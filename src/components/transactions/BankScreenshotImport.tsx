@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Camera, PiggyBank, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ImageFileButton } from "@/components/ImageFileButton";
@@ -81,12 +81,11 @@ export function BankScreenshotImport({ defaultAccountId }: { defaultAccountId?: 
       r.kind === "spare_change" && r.selected !== false && r.status !== "skip"
   );
   const needsSavingsAccount = selectedSpareChange.length > 0;
-
-  useEffect(() => {
-    if (!needsSavingsAccount || savingsAccountId) return;
-    const preferred = preferredSavings[0] ?? savingsTargets[0];
-    if (preferred) setSavingsAccountId(preferred.id);
-  }, [needsSavingsAccount, preferredSavings, savingsTargets, savingsAccountId]);
+  // Domyślne konto na Spare change: pierwsze oszczędnościowe, potem dowolne inne,
+  // dopóki użytkownik nie wybierze sam.
+  const effectiveSavingsAccountId = needsSavingsAccount
+    ? savingsAccountId || (preferredSavings[0] ?? savingsTargets[0])?.id || ""
+    : savingsAccountId;
 
   const handleOpen = (next: boolean) => {
     setOpen(next);
@@ -171,7 +170,7 @@ export function BankScreenshotImport({ defaultAccountId }: { defaultAccountId?: 
       toast.error("Zaznacz przynajmniej jedną operację");
       return;
     }
-    if (needsSavingsAccount && !savingsAccountId) {
+    if (needsSavingsAccount && !effectiveSavingsAccountId) {
       toast.error("Wybierz konto oszczędności dla Spare change");
       return;
     }
@@ -183,7 +182,7 @@ export function BankScreenshotImport({ defaultAccountId }: { defaultAccountId?: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           account_id: accountId,
-          savings_account_id: needsSavingsAccount ? savingsAccountId : null,
+          savings_account_id: needsSavingsAccount ? effectiveSavingsAccountId : null,
           rows: toSave.map((row) => ({
             date: row.date,
             amount: row.amount,
@@ -224,7 +223,7 @@ export function BankScreenshotImport({ defaultAccountId }: { defaultAccountId?: 
   const confirmDisabled =
     saving ||
     selectedCount === 0 ||
-    (needsSavingsAccount && !savingsAccountId);
+    (needsSavingsAccount && !effectiveSavingsAccountId);
 
   return (
     <>
@@ -300,7 +299,7 @@ export function BankScreenshotImport({ defaultAccountId }: { defaultAccountId?: 
                     <PiggyBank className="h-4 w-4" />
                     Konto oszczędności (Spare change)
                   </Label>
-                  <Select value={savingsAccountId} onValueChange={setSavingsAccountId}>
+                  <Select value={effectiveSavingsAccountId} onValueChange={setSavingsAccountId}>
                     <SelectTrigger id="bank-shot-savings" aria-label="Konto oszczędności">
                       <SelectValue placeholder="Dokąd przelać Spare change?" />
                     </SelectTrigger>

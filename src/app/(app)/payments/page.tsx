@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -114,10 +114,8 @@ export default function PaymentsPage() {
     },
   });
 
-  useEffect(() => {
-    if (accountId || !accounts?.length) return;
-    setAccountId(accounts[0].id);
-  }, [accounts, accountId]);
+  // Domyślne konto to pierwsze z listy, dopóki użytkownik nie wybierze innego.
+  const effectiveAccountId = accountId || accounts?.[0]?.id || "";
 
   const resetForm = () => {
     setEditingId(null);
@@ -493,7 +491,7 @@ export default function PaymentsPage() {
               e.preventDefault();
               const abs = Math.abs(parseFloat(amount) || 0);
               saveRule.mutate({
-                account_id: accountId,
+                account_id: effectiveAccountId,
                 category_id: kind === "expense" ? categoryId || null : null,
                 amount: kind === "income" ? abs : -abs,
                 payee,
@@ -585,7 +583,7 @@ export default function PaymentsPage() {
             )}
             <div>
               <Label>Konto</Label>
-              <Select value={accountId} onValueChange={setAccountId}>
+              <Select value={effectiveAccountId} onValueChange={setAccountId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Wybierz konto" />
                 </SelectTrigger>
@@ -625,7 +623,7 @@ export default function PaymentsPage() {
                 </Select>
               </div>
             )}
-            <Button className="w-full" disabled={saveRule.isPending || !accountId || !payee}>
+            <Button className="w-full" disabled={saveRule.isPending || !effectiveAccountId || !payee}>
               Zapisz płatność
             </Button>
           </form>

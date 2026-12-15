@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -30,13 +30,14 @@ export default function SettingsPage() {
   const router = useRouter();
   const supabase = createClient();
   const queryClient = useQueryClient();
-  const [inviteCode, setInviteCode] = useState(familyData?.family.invite_code ?? "");
-
-  useEffect(() => {
-    if (familyData?.family.invite_code) {
-      setInviteCode(familyData.family.invite_code);
-    }
-  }, [familyData?.family.invite_code]);
+  const familyInviteCode = familyData?.family.invite_code ?? "";
+  const [inviteCode, setInviteCode] = useState(familyInviteCode);
+  // Kod z serwera (po wczytaniu i po odświeżeniu rodziny) nadpisuje pokazywany kod.
+  const [seenInviteCode, setSeenInviteCode] = useState(familyInviteCode);
+  if (familyInviteCode !== seenInviteCode) {
+    setSeenInviteCode(familyInviteCode);
+    if (familyInviteCode) setInviteCode(familyInviteCode);
+  }
 
   const generateInvite = useMutation({
     mutationFn: async () => {

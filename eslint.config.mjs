@@ -20,9 +20,10 @@ export default defineConfig([
   {
     plugins: { "react-hooks": reactHooks },
     rules: {
-      // Tymczasowo (zalecenie z przewodnika migracji Next 16): nowa reguła react-hooks v7
-      // zgłasza ~28 miejsc; migracja efektów ustawiających stan to osobne zadanie.
-      "react-hooks/set-state-in-effect": "warn",
+      // Stan pochodny liczymy w renderze, synchronizację z propsami robimy podczas renderu
+      // (porównanie z poprzednią wartością) albo przez ponowne montowanie, a źródła zewnętrzne
+      // czytamy przez useSyncExternalStore / inicjalizator useState — efekt nie ustawia stanu.
+      "react-hooks/set-state-in-effect": "error",
     },
   },
 ]);

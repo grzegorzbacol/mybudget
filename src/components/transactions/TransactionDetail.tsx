@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Pencil, Receipt, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -85,9 +85,12 @@ export function TransactionDetail({
     },
   });
 
-  useEffect(() => {
+  // Inna transakcja (klik na liście, zmiana ?tx=) zawsze otwiera się w podglądzie, nie w edycji.
+  const [seenId, setSeenId] = useState(id);
+  if (id !== seenId) {
+    setSeenId(id);
     setEditing(false);
-  }, [id]);
+  }
 
   const { data: hydrated } = useQuery({
     queryKey: ["transaction-detail", id],

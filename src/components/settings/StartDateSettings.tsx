@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,14 @@ import { useFamily } from "@/hooks/use-family";
 export function StartDateSettings() {
   const { data: familyData } = useFamily();
   const queryClient = useQueryClient();
-  const [startDate, setStartDate] = useState("");
-
-  useEffect(() => {
-    setStartDate(familyData?.family.start_date ?? "");
-  }, [familyData?.family.start_date]);
+  const saved = familyData?.family.start_date ?? "";
+  const [startDate, setStartDate] = useState(saved);
+  // Zapisana data z serwera (po wczytaniu, zapisie, wyłączeniu) nadpisuje pole.
+  const [seenSaved, setSeenSaved] = useState(saved);
+  if (saved !== seenSaved) {
+    setSeenSaved(saved);
+    setStartDate(saved);
+  }
 
   const save = useMutation({
     mutationFn: async (value: string | null) => {
@@ -38,7 +41,6 @@ export function StartDateSettings() {
     onError: (err) => toast.error(err.message),
   });
 
-  const saved = familyData?.family.start_date ?? "";
   const dirty = startDate !== saved;
 
   return (

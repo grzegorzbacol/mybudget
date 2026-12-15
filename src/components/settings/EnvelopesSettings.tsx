@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import { CategoryEmojiPicker } from "@/components/envelopes/CategoryEmojiPicker";
 import { CategoryIcon } from "@/components/envelopes/CategoryIcon";
@@ -74,7 +74,11 @@ export function EnvelopesSettings() {
   const categories = list?.categories ?? EMPTY_CATEGORIES;
   const existingGroups = list?.groups ?? EMPTY_GROUPS;
   const [draftGroups, setDraftGroups] = useState<string[]>([]);
-  const [localCategories, setLocalCategories] = useState<BudgetCategory[] | null>(null);
+  // Optymistyczna kolejność po przeciągnięciu — ważna tylko dla listy, na której powstała;
+  // gdy serwer odda nową listę, wraca ona na wierzch.
+  const [localOrder, setLocalOrder] = useState<{ base: BudgetCategory[]; items: BudgetCategory[] } | null>(
+    null
+  );
   const groups = useMemo(
     () => uniqueGroupNames([...existingGroups, ...draftGroups].map((group_name) => ({ group_name }))),
     [existingGroups, draftGroups]
@@ -85,19 +89,16 @@ export function EnvelopesSettings() {
   const [catIcon, setCatIcon] = useState(DEFAULT_CATEGORY_ICON);
   const [deleteTarget, setDeleteTarget] = useState<BudgetCategory | null>(null);
   const [editTarget, setEditTarget] = useState<BudgetCategory | null>(null);
+  // Osobny stan otwarcia: editTarget zostaje przy zamykaniu, więc pola nie znikają w trakcie animacji.
+  const [editOpen, setEditOpen] = useState(false);
   const [conflict, setConflict] = useState<CategoryDeleteConflict | null>(null);
   const [dragging, setDragging] = useState<{ type: "category" | "group"; id: string } | null>(null);
   const [dropHint, setDropHint] = useState<string | null>(null);
 
-  useEffect(() => {
-    setLocalCategories(null);
-  }, [categories]);
+  // Domyślna grupa dla nowej koperty: pierwsza z listy, dopóki użytkownik nie wybierze innej.
+  const effectiveGroupName = groupName || groups[0] || "";
 
-  useEffect(() => {
-    if (!groupName && groups[0]) setGroupName(groups[0]);
-  }, [groupName, groups]);
-
-  const displayCategories = localCategories ?? categories;
+  const displayCategories = localOrder && localOrder.base === categories ? localOrder.items : categories;
   const grouped = useMemo(() => groupCategoriesByName(displayCategories), [displayCategories]);
 
   const monthLabel = getMonthLabel(year, month);
@@ -110,18 +111,18 @@ export function EnvelopesSettings() {
         sort_order: (index + 1) * 10,
       }))
     );
-    setLocalCategories(flattened);
+    setLocalOrder({ base: categories, items: flattened });
     reorderCategories.mutate(
       { groups: toReorderPayload(nextGroups) },
-      { onError: () => setLocalCategories(null) }
+      { onError: () => setLocalOrder(null) }
     );
   };
 
   const submit = () => {
     const name = catName.trim();
-    if (!name || !groupName) return;
+    if (!name || !effectiveGroupName) return;
     createCategory.mutate(
-      { group_name: groupName, name, icon: catIcon },
+      { group_name: effectiveGroupName, name, icon: catIcon },
       {
         onSuccess: () => {
           setCatName("");
@@ -171,6 +172,11 @@ export function EnvelopesSettings() {
   const moveGroupBy = (groupNameTarget: string, delta: number) => {
     const from = grouped.findIndex((item) => item.name === groupNameTarget);
     persistOrder(moveGroupToIndex(grouped, groupNameTarget, from + delta));
+  };
+
+  const openEdit = (category: BudgetCategory) => {
+    setEditTarget(category);
+    setEditOpen(true);
   };
 
   return (
@@ -300,7 +306,7 @@ export function EnvelopesSettings() {
                         <button
                           type="button"
                           className="min-w-0 flex-1 rounded-md px-1 text-left hover:bg-muted/40"
-                          onClick={() => setEditTarget(category)}
+                          onClick={() => openEdit(category)}
                         >
                           <p className="flex items-center gap-2 font-medium">
                             <CategoryIcon icon={category.icon} size="sm" />
@@ -338,7 +344,7 @@ export function EnvelopesSettings() {
                           size="icon"
                           className="h-11 w-11 shrink-0 text-muted-foreground"
                           aria-label={`Edytuj kopertę ${category.name}`}
-                          onClick={() => setEditTarget(category)}
+                          onClick={() => openEdit(category)}
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
@@ -404,7 +410,7 @@ export function EnvelopesSettings() {
           />
           <EnvelopeGroupPicker
             groups={groups}
-            value={groupName}
+            value={effectiveGroupName}
             onChange={setGroupName}
             onGroupsChange={(next) => {
               const added = next.filter((name) => !existingGroups.includes(name));
@@ -414,7 +420,7 @@ export function EnvelopesSettings() {
           <Button
             variant="outline"
             className="w-full"
-            disabled={!catName.trim() || !groupName || createCategory.isPending}
+            disabled={!catName.trim() || !effectiveGroupName || createCategory.isPending}
             onClick={submit}
           >
             <Plus className="h-4 w-4" />
@@ -424,6 +430,7 @@ export function EnvelopesSettings() {
       </CardContent>
 
       <EnvelopeEditDialog
+        open={editOpen}
         category={editTarget}
         groups={groups}
         onGroupsChange={(next) => {
@@ -431,12 +438,12 @@ export function EnvelopesSettings() {
           setDraftGroups(added);
         }}
         pending={updateCategory.isPending}
-        onClose={() => setEditTarget(null)}
+        onClose={() => setEditOpen(false)}
         onSave={(patch) => {
           if (!editTarget) return;
           updateCategory.mutate(
             { id: editTarget.id, ...patch },
-            { onSuccess: () => setEditTarget(null) }
+            { onSuccess: () => setEditOpen(false) }
           );
         }}
       />
@@ -493,7 +500,10 @@ export function EnvelopesSettings() {
   );
 }
 
+type EnvelopePatch = { name: string; group_name: string; icon: string; kind: CategoryKind };
+
 function EnvelopeEditDialog({
+  open,
   category,
   groups,
   onGroupsChange,
@@ -501,90 +511,114 @@ function EnvelopeEditDialog({
   onClose,
   onSave,
 }: {
+  open: boolean;
   category: BudgetCategory | null;
   groups: string[];
   onGroupsChange: (groups: string[]) => void;
   pending: boolean;
   onClose: () => void;
-  onSave: (patch: { name: string; group_name: string; icon: string; kind: CategoryKind }) => void;
+  onSave: (patch: EnvelopePatch) => void;
 }) {
-  const [name, setName] = useState("");
-  const [groupName, setGroupName] = useState("");
-  const [icon, setIcon] = useState(DEFAULT_CATEGORY_ICON);
-  const [kind, setKind] = useState<CategoryKind>("expense");
-
-  useEffect(() => {
-    if (!category) return;
-    setName(category.name);
-    setGroupName(category.group_name);
-    setIcon(category.icon || DEFAULT_CATEGORY_ICON);
-    setKind(inferredKind(category));
-  }, [category]);
-
   return (
-    <Dialog open={!!category} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={open && !!category} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-md overflow-x-hidden overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edytuj kopertę</DialogTitle>
         </DialogHeader>
-        <div className="min-w-0 space-y-3">
-          <div>
-            <Label htmlFor="edit-envelope-name">Nazwa koperty</Label>
-            <Input
-              id="edit-envelope-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoFocus
-            />
-          </div>
-          <CategoryEmojiPicker
-            key={category?.id}
-            value={icon}
-            onChange={setIcon}
-            id="edit-envelope-icon"
-            nameHint={name}
-          />
-          <EnvelopeGroupPicker
-            id="edit-envelope-group"
+        {/* Treść dialogu odmontowuje się po zamknięciu, więc pola startują z danych koperty
+            przy każdym otwarciu — bez resetu w efekcie. */}
+        {category && (
+          <EnvelopeEditFields
+            key={category.id}
+            category={category}
             groups={groups}
-            value={groupName}
-            onChange={setGroupName}
             onGroupsChange={onGroupsChange}
+            pending={pending}
+            onClose={onClose}
+            onSave={onSave}
           />
-          <div className="space-y-2">
-            <Label htmlFor="edit-envelope-kind">Rodzaj</Label>
-            <Select value={kind} onValueChange={(value) => setKind(value as CategoryKind)}>
-              <SelectTrigger id="edit-envelope-kind" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="expense">Wydatek</SelectItem>
-                <SelectItem value="income">Przychód</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button variant="outline" className="flex-1" onClick={onClose}>
-              Anuluj
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={!name.trim() || !groupName || pending}
-              onClick={() =>
-                onSave({
-                  name: name.trim(),
-                  group_name: groupName,
-                  icon,
-                  kind,
-                })
-              }
-            >
-              {pending ? "Zapisywanie…" : "Zapisz"}
-            </Button>
-          </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function EnvelopeEditFields({
+  category,
+  groups,
+  onGroupsChange,
+  pending,
+  onClose,
+  onSave,
+}: {
+  category: BudgetCategory;
+  groups: string[];
+  onGroupsChange: (groups: string[]) => void;
+  pending: boolean;
+  onClose: () => void;
+  onSave: (patch: EnvelopePatch) => void;
+}) {
+  const [name, setName] = useState(category.name);
+  const [groupName, setGroupName] = useState(category.group_name);
+  const [icon, setIcon] = useState(category.icon || DEFAULT_CATEGORY_ICON);
+  const [kind, setKind] = useState<CategoryKind>(() => inferredKind(category));
+
+  return (
+    <div className="min-w-0 space-y-3">
+      <div>
+        <Label htmlFor="edit-envelope-name">Nazwa koperty</Label>
+        <Input
+          id="edit-envelope-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoFocus
+        />
+      </div>
+      <CategoryEmojiPicker
+        value={icon}
+        onChange={setIcon}
+        id="edit-envelope-icon"
+        nameHint={name}
+      />
+      <EnvelopeGroupPicker
+        id="edit-envelope-group"
+        groups={groups}
+        value={groupName}
+        onChange={setGroupName}
+        onGroupsChange={onGroupsChange}
+      />
+      <div className="space-y-2">
+        <Label htmlFor="edit-envelope-kind">Rodzaj</Label>
+        <Select value={kind} onValueChange={(value) => setKind(value as CategoryKind)}>
+          <SelectTrigger id="edit-envelope-kind" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="expense">Wydatek</SelectItem>
+            <SelectItem value="income">Przychód</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row">
+        <Button variant="outline" className="flex-1" onClick={onClose}>
+          Anuluj
+        </Button>
+        <Button
+          className="flex-1"
+          disabled={!name.trim() || !groupName || pending}
+          onClick={() =>
+            onSave({
+              name: name.trim(),
+              group_name: groupName,
+              icon,
+              kind,
+            })
+          }
+        >
+          {pending ? "Zapisywanie…" : "Zapisz"}
+        </Button>
+      </div>
+    </div>
   );
 }
 

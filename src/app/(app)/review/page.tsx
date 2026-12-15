@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Circle, Droplets, PiggyBank, Split } from "lucide-react";
@@ -129,14 +129,15 @@ export default function ReviewPage() {
     return start.toISOString().slice(0, 10);
   }, []);
   const storageKey = `ritual-${weekKey}`;
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
-  useEffect(() => {
+  // Ręczne odhaczenia z localStorage; na serwerze pusto (strona i tak pokazuje wtedy szkielet).
+  const [checked, setChecked] = useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") return {};
     try {
-      setChecked(JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Record<string, boolean>);
+      return JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Record<string, boolean>;
     } catch {
-      setChecked({});
+      return {};
     }
-  }, [storageKey]);
+  });
   const toggleManual = (id: string, autoDone: boolean) => {
     if (autoDone) return;
     const next = { ...checked, [id]: !checked[id] };

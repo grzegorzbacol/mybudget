@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
@@ -117,10 +117,8 @@ export default function CashflowPage() {
     },
   });
 
-  useEffect(() => {
-    if (accountId || !accounts?.length) return;
-    setAccountId(accounts[0].id);
-  }, [accounts, accountId]);
+  // Domyślne konto to pierwsze z listy, dopóki użytkownik nie wybierze innego.
+  const effectiveAccountId = accountId || accounts?.[0]?.id || "";
 
   const { data: categories } = useQuery({
     queryKey: ["categories", familyData?.family.id],
@@ -633,7 +631,7 @@ export default function CashflowPage() {
               e.preventDefault();
               saveScheduled.mutate(
                 rulePayload(kind, {
-                  accountId,
+                  accountId: effectiveAccountId,
                   toAccountId,
                   categoryId,
                   amount,
@@ -695,7 +693,7 @@ export default function CashflowPage() {
             </div>
             <div>
               <Label>Konto</Label>
-              <Select value={accountId} onValueChange={setAccountId}>
+              <Select value={effectiveAccountId} onValueChange={setAccountId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Wybierz" />
                 </SelectTrigger>
@@ -742,7 +740,7 @@ export default function CashflowPage() {
                 </Select>
               </div>
             )}
-            <Button className="w-full" disabled={saveScheduled.isPending || !accountId || !payee}>
+            <Button className="w-full" disabled={saveScheduled.isPending || !effectiveAccountId || !payee}>
               Zapisz plan
             </Button>
           </form>

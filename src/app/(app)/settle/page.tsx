@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Users } from "lucide-react";
@@ -39,11 +39,14 @@ export default function SettlePage() {
   const queryClient = useQueryClient();
   const { data: familyData } = useFamily();
   const { data: members } = useFamilyMembers();
-  const [inviteCode, setInviteCode] = useState("");
-
-  useEffect(() => {
-    if (familyData?.family.invite_code) setInviteCode(familyData.family.invite_code);
-  }, [familyData?.family.invite_code]);
+  const familyInviteCode = familyData?.family.invite_code ?? "";
+  const [inviteCode, setInviteCode] = useState(familyInviteCode);
+  // Kod z serwera (po wczytaniu i po odświeżeniu rodziny) nadpisuje pokazywany kod.
+  const [seenInviteCode, setSeenInviteCode] = useState(familyInviteCode);
+  if (familyInviteCode !== seenInviteCode) {
+    setSeenInviteCode(familyInviteCode);
+    if (familyInviteCode) setInviteCode(familyInviteCode);
+  }
 
   const { data, isLoading, isError, refetch } = useQuery<SettleData>({
     queryKey: ["settle"],
