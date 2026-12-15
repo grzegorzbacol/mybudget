@@ -10,8 +10,8 @@ export default defineConfig([
     "**/deps.nosync/**",
     // worktree'y sesji Claude leżą w .claude/ wewnątrz repo (własne src i zależności)
     ".claude/**",
-    "public/sw.js",
-    "public/sw.js.map",
+    "public/sw*.js",
+    "public/sw*.js.map",
     "playwright-report/**",
     "test-results/**",
   ]),
