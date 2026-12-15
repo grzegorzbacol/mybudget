@@ -74,7 +74,11 @@ export function EnvelopesSettings() {
   const categories = list?.categories ?? EMPTY_CATEGORIES;
   const existingGroups = list?.groups ?? EMPTY_GROUPS;
   const [draftGroups, setDraftGroups] = useState<string[]>([]);
-  const [localCategories, setLocalCategories] = useState<BudgetCategory[] | null>(null);
+  // Optymistyczna kolejność po przeciągnięciu — ważna tylko dla listy, na której powstała;
+  // gdy serwer odda nową listę, wraca ona na wierzch.
+  const [localOrder, setLocalOrder] = useState<{ base: BudgetCategory[]; items: BudgetCategory[] } | null>(
+    null
+  );
   const groups = useMemo(
     () => uniqueGroupNames([...existingGroups, ...draftGroups].map((group_name) => ({ group_name }))),
     [existingGroups, draftGroups]
@@ -89,15 +93,10 @@ export function EnvelopesSettings() {
   const [dragging, setDragging] = useState<{ type: "category" | "group"; id: string } | null>(null);
   const [dropHint, setDropHint] = useState<string | null>(null);
 
-  useEffect(() => {
-    setLocalCategories(null);
-  }, [categories]);
+  // Domyślna grupa dla nowej koperty: pierwsza z listy, dopóki użytkownik nie wybierze innej.
+  const effectiveGroupName = groupName || groups[0] || "";
 
-  useEffect(() => {
-    if (!groupName && groups[0]) setGroupName(groups[0]);
-  }, [groupName, groups]);
-
-  const displayCategories = localCategories ?? categories;
+  const displayCategories = localOrder && localOrder.base === categories ? localOrder.items : categories;
   const grouped = useMemo(() => groupCategoriesByName(displayCategories), [displayCategories]);
 
   const monthLabel = getMonthLabel(year, month);
@@ -110,18 +109,18 @@ export function EnvelopesSettings() {
         sort_order: (index + 1) * 10,
       }))
     );
-    setLocalCategories(flattened);
+    setLocalOrder({ base: categories, items: flattened });
     reorderCategories.mutate(
       { groups: toReorderPayload(nextGroups) },
-      { onError: () => setLocalCategories(null) }
+      { onError: () => setLocalOrder(null) }
     );
   };
 
   const submit = () => {
     const name = catName.trim();
-    if (!name || !groupName) return;
+    if (!name || !effectiveGroupName) return;
     createCategory.mutate(
-      { group_name: groupName, name, icon: catIcon },
+      { group_name: effectiveGroupName, name, icon: catIcon },
       {
         onSuccess: () => {
           setCatName("");
@@ -404,7 +403,7 @@ export function EnvelopesSettings() {
           />
           <EnvelopeGroupPicker
             groups={groups}
-            value={groupName}
+            value={effectiveGroupName}
             onChange={setGroupName}
             onGroupsChange={(next) => {
               const added = next.filter((name) => !existingGroups.includes(name));
@@ -414,7 +413,7 @@ export function EnvelopesSettings() {
           <Button
             variant="outline"
             className="w-full"
-            disabled={!catName.trim() || !groupName || createCategory.isPending}
+            disabled={!catName.trim() || !effectiveGroupName || createCategory.isPending}
             onClick={submit}
           >
             <Plus className="h-4 w-4" />
