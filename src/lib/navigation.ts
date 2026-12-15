@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeftRight,
   BarChart3,
+  CalendarCheck,
   CalendarRange,
   ClipboardCheck,
   FolderTree,
@@ -40,6 +41,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/overview", label: "Podgląd roku", short: "Rok", icon: CalendarRange, hint: "Przychody, wydatki i saldo w całym roku" },
       { href: "/budget", label: "Budżet miesiąca", short: "Budżet", icon: Wallet, hint: "Koperty: plan i realizacja w miesiącu" },
+      { href: "/summary", label: "Podsumowanie miesiąca", short: "Miesiąc", icon: CalendarCheck, hint: "Przychody, wydatki, kategorie i wnioski z miesiąca" },
       { href: "/reports", label: "Raporty", icon: BarChart3, hint: "Wykresy wydatków, trendy, eksport PDF" },
       { href: "/review", label: "Przegląd tygodnia", icon: ClipboardCheck, hint: "Rytuał tygodnia i analityka oszczędzania" },
     ],

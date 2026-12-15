@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarRange, Download } from "lucide-react";
+import { CalendarCheck, CalendarRange, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/PageHeader";
@@ -28,6 +28,12 @@ export default function ReportsPage() {
         description="Struktura wydatków, plan vs wykonanie, tempo i trend. Każdy wykres można przełączyć na tabelę."
         actions={
           <>
+            <Button variant="outline" asChild>
+              <Link href="/summary">
+                <CalendarCheck className="h-4 w-4" />
+                Podsumowanie
+              </Link>
+            </Button>
             <Button variant="outline" asChild>
               <Link href="/overview">
                 <CalendarRange className="h-4 w-4" />
