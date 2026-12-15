@@ -32,6 +32,8 @@ export interface Family {
   currency: string;
   /** Transakcje sprzed tej daty nie są importowane (bank, Lidl). */
   start_date?: string | null;
+  /** Konto źródłowe zasileń kartą („Top-Up by *dddd”), gdy nie wskaże go obciążenie ani mapa kart; NULL = heurystyka. */
+  card_topup_account_id?: string | null;
   created_at: string;
 }
 

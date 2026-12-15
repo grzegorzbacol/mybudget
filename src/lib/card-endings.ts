@@ -8,6 +8,15 @@ import { isSchemaLagError } from "./schema";
  * konta albo zapamiętywane przez autoparę, gdy sparuje top-up z obciążeniem.
  */
 
+/** „1 zasilenie kartą”, „3 zasilenia kartą”, „5 zasileń kartą”. */
+export function formatCardTopUpCount(n: number): string {
+  const abs = Math.abs(n) % 100;
+  const last = abs % 10;
+  if (n === 1) return "1 zasilenie kartą";
+  if (last >= 2 && last <= 4 && (abs < 12 || abs > 14)) return `${n} zasilenia kartą`;
+  return `${n} zasileń kartą`;
+}
+
 /** Końcówka karty: dokładnie 4 cyfry. */
 const CARD_ENDING_RE = /^\d{4}$/;
 
@@ -100,6 +109,21 @@ export async function loadFamilyCardEndings(
   const byAccount = new Map<string, string[]>();
   for (const row of rows) byAccount.set(row.id, cardEndingsOf(row));
   return { byAccount, map: cardAccountMap(rows).map, available: true };
+}
+
+/** Domyślne konto zasileń kartą rodziny (families.card_topup_account_id); null także na starym schemacie. */
+export async function loadCardTopUpAccount(supabase: CardEndingClient, familyId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("families")
+    .select("card_topup_account_id")
+    .eq("id", familyId)
+    .maybeSingle();
+  if (error) {
+    if (!isSchemaLagError(error.message)) console.warn(`[card-endings] odczyt konta zasileń: ${error.message}`);
+    return null;
+  }
+  const value = (data as { card_topup_account_id?: unknown } | null)?.card_topup_account_id;
+  return typeof value === "string" && value ? value : null;
 }
 
 export type LearnedCard = { last4: string; accountId: string };
