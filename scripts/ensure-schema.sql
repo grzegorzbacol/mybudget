@@ -18,6 +18,10 @@ ALTER TABLE accounts
   ADD COLUMN IF NOT EXISTS bank_balance_type text,
   ADD COLUMN IF NOT EXISTS bank_balance_at timestamptz;
 
+-- 023: końcówki kart przypisane do konta (zasilenia kartą jako transfer)
+ALTER TABLE accounts
+  ADD COLUMN IF NOT EXISTS card_endings text[];
+
 ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_type_check;
 
 DO $$

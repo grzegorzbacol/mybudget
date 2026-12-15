@@ -252,6 +252,7 @@ export const SCHEDULED_ID_SCHEMA_STATEMENTS = [
 export const ENSURE_SCHEMA_STATEMENTS = [
   `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`,
   `ALTER TABLE accounts ADD COLUMN IF NOT EXISTS on_budget boolean NOT NULL DEFAULT true`,
+  `ALTER TABLE accounts ADD COLUMN IF NOT EXISTS card_endings text[]`,
   `ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_type_check`,
   `DO $$
 BEGIN
