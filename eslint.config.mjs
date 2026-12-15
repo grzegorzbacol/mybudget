@@ -7,7 +7,9 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "node_modules/**",
-    "deps.nosync/**",
+    "**/deps.nosync/**",
+    // worktree'y sesji Claude leżą w .claude/ wewnątrz repo (własne src i zależności)
+    ".claude/**",
     "public/sw.js",
     "public/sw.js.map",
     "playwright-report/**",
