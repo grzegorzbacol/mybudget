@@ -33,6 +33,7 @@ import { accountFlowsFromTransactions, accountsAsOfMonth } from "@/lib/account-b
 import { checkBudgetMonthAccounts, isOnBudget } from "@/lib/budget";
 import { accountsWithCreditTruth, CREDIT_OVERPAY_MESSAGE, creditLedgerWouldGoPositive } from "@/lib/credit-cards";
 import { OPENING_MEMO, OPENING_PAYEE } from "@/lib/opening-balance";
+import { cardEndingsOf, parseCardEndingsInput } from "@/lib/card-endings";
 import { ACCOUNT_TYPE_META, computeNetWorth, displayBalance, isLiabilityType } from "@/lib/wealth";
 import { isQaLeftoverAccountName } from "@/lib/account-delete-policy";
 import type { Account, Transaction } from "@/lib/types";
@@ -42,6 +43,15 @@ import { TransactionList } from "@/components/transactions/TransactionList";
 import { AccountsBudgetCheckBanner } from "@/components/budget/AccountsBudgetCheck";
 import { useBudget } from "@/hooks/use-budget";
 import Link from "next/link";
+
+/** „1 zasilenie kartą”, „3 zasilenia kartą”, „5 zasileń kartą”. */
+function formatCardTopUpCount(n: number): string {
+  const abs = Math.abs(n) % 100;
+  const last = abs % 10;
+  if (n === 1) return "1 zasilenie kartą";
+  if (last >= 2 && last <= 4 && (abs < 12 || abs > 14)) return `${n} zasilenia kartą`;
+  return `${n} zasileń kartą`;
+}
 
 export default function AccountsPage() {
   const { data: familyData } = useFamily();
@@ -58,6 +68,7 @@ export default function AccountsPage() {
   const [onBudget, setOnBudget] = useState(true);
   const [opening, setOpening] = useState("");
   const [editName, setEditName] = useState("");
+  const [editCards, setEditCards] = useState("");
   const [editType, setEditType] = useState<string>("checking");
   const [editOnBudget, setEditOnBudget] = useState(true);
 
@@ -138,11 +149,18 @@ export default function AccountsPage() {
     setEditName(account.name);
     setEditType(account.type);
     setEditOnBudget(isOnBudget(account));
+    setEditCards(cardEndingsOf(account).join(", "));
   };
 
   const updateAccount = useMutation({
     mutationFn: async () => {
       if (!editOpen) return;
+      const cards = parseCardEndingsInput(editCards);
+      if (cards.invalid.length > 0) {
+        throw new Error(`Końcówka karty to 4 cyfry (np. 7118), nie „${cards.invalid[0]}”`);
+      }
+      // Końcówki tylko gdy się zmieniły — stara baza bez kolumny nie dostaje ich przy każdej edycji.
+      const cardsChanged = cards.endings.join(",") !== cardEndingsOf(editOpen).join(",");
       const res = await fetch(`/api/accounts/${editOpen.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -150,16 +168,23 @@ export default function AccountsPage() {
           name: editName.trim(),
           type: editType,
           on_budget: editOnBudget,
+          ...(cardsChanged ? { card_endings: cards.endings } : {}),
         }),
       });
       const json = await res.json();
       if (!res.ok) {
         throw new Error(typeof json.error === "string" ? json.error : "Nie udało się zapisać konta");
       }
-      return json as Account;
+      return json as Account & { warning?: string; cardTopUps?: number; transfersPaired?: number };
     },
     onSuccess: (account) => {
       toast.success("Konto zapisane");
+      if (account?.warning) toast.warning(account.warning, { duration: 15000 });
+      if (account?.cardTopUps) {
+        toast.success(`Sparowano ${formatCardTopUpCount(account.cardTopUps)} jako transfery z tego konta`);
+      } else if (account?.transfersPaired) {
+        toast.success(`Sparowano przelewy między własnymi kontami: ${account.transfersPaired}`);
+      }
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["budget"] });
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
@@ -623,8 +648,23 @@ export default function AccountsPage() {
               />
               Konto w budżecie (wyłącz dla inwestycji / śledzenia)
             </label>
+            <div>
+              <Label htmlFor="edit-account-cards">Końcówki kart (ostatnie 4 cyfry)</Label>
+              <Input
+                id="edit-account-cards"
+                value={editCards}
+                onChange={(e) => setEditCards(e.target.value)}
+                placeholder="np. 7118, 1234"
+                inputMode="numeric"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Zasilenia innych kont tą kartą („Apple Pay Top-Up by *7118” na Revolucie) od razu stają się
+                transferami z tego konta, nie przychodem. Aplikacja dopisuje końcówki sama, gdy sparuje
+                zasilenie z obciążeniem karty.
+              </p>
+            </div>
             <p className="text-xs text-muted-foreground">
-              Saldo zmieniasz przez Uzgodnij. Tu tylko nazwa, typ i czy konto liczy się w kopertach.
+              Saldo zmieniasz przez Uzgodnij. Tu tylko nazwa, typ, karty i czy konto liczy się w kopertach.
             </p>
             <Button
               className="w-full"

@@ -6,6 +6,7 @@ import { deleteAccountRow, updateAccountRow } from "@/lib/accounts";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { ensureCreditPaymentCategoryForAccount } from "@/lib/credit-cards-write";
 import { loadAccountForLedger } from "@/lib/accounts";
+import { pairOwnTransfers } from "@/lib/transfer-autopair";
 import { accountUpdateSchema } from "@/lib/validators";
 import { ACCOUNT_TYPE_META } from "@/lib/wealth";
 
@@ -55,6 +56,7 @@ export async function PATCH(
     name: parsed.data.name,
     type: parsed.data.type,
     on_budget: parsed.data.on_budget ?? meta?.onBudget,
+    card_endings: parsed.data.card_endings,
   });
 
   if (!result.account) {
@@ -74,17 +76,38 @@ export async function PATCH(
     invalidateFamilyBudgetCache(ctx.family.id);
   }
 
+  // Nowa końcówka karty od razu działa na stare wiersze: zasilenia „Top-Up by *dddd”
+  // z całego rejestru stają się transferami bez czekania na synchronizację banku.
+  let pairing: Awaited<ReturnType<typeof pairOwnTransfers>> | null = null;
+  if (parsed.data.card_endings && !result.warning) {
+    pairing = await pairOwnTransfers(ctx.supabase as unknown as Parameters<typeof pairOwnTransfers>[0], ctx.family.id);
+    if (pairing.paired > 0) invalidateFamilyBudgetCache(ctx.family.id);
+  }
+
   await logActivity(ctx.supabase, {
     familyId: ctx.family.id,
     userId: ctx.user.id,
     action: "update",
     entityType: "account",
     entityId: id,
-    summary: `Zmieniono konto „${result.account.name}” (${Object.keys(parsed.data).join(", ") || "bez zmian"})`,
-    details: { patch: parsed.data, previous_name: previous.account?.name },
+    summary: `Zmieniono konto „${result.account.name}” (${Object.keys(parsed.data).join(", ") || "bez zmian"})${
+      pairing?.paired ? `, sparowano ${pairing.paired} przelewów własnych (w tym ${pairing.cardTopUps} zasileń kartą)` : ""
+    }`,
+    details: {
+      patch: parsed.data,
+      previous_name: previous.account?.name,
+      transfers_paired: pairing?.paired ?? 0,
+      card_topups: pairing?.cardTopUps ?? 0,
+    },
   });
 
-  return NextResponse.json(result.warning ? { ...result.account, warning: result.warning } : result.account);
+  return NextResponse.json({
+    ...result.account,
+    ...(result.warning ? { warning: result.warning } : {}),
+    ...(pairing
+      ? { transfersPaired: pairing.paired, cardTopUps: pairing.cardTopUps, pairingErrors: pairing.errors }
+      : {}),
+  });
 }
 
 export async function DELETE(
