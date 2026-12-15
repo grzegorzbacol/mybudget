@@ -70,6 +70,46 @@ describe("planTransferAutoPairs", () => {
   });
 });
 
+describe("planTransferAutoPairs — zasilenia kartą", () => {
+  it("paruje Apple Pay Top-Up z obciążeniem karty zaksięgowanym później, zostawiając opis w notatce", () => {
+    const inflow = row({ id: "tu", account_id: "revolut", amount: 150, date: "2026-12-14", payee: "Apple Pay Top-Up by *7118" });
+    const charge = row({ id: "ch", account_id: "mbank", amount: -150, date: "2026-12-18", payee: "REVOLUT**7118*" });
+    const names = new Map([
+      ["mbank", "mBank eKonto"],
+      ["revolut", "Revult"],
+    ]);
+    const plan = planTransferAutoPairs([inflow, charge], { accountNames: names });
+    expect(plan.pairs.map(([a, b]) => [a.id, b.id])).toEqual([["ch", "tu"]]);
+    const [legOut, legIn] = plan.pairs[0]!;
+    expect(legOut.row).toMatchObject({
+      transfer_account_id: "revolut",
+      category_id: null,
+      payee: "Transfer → Revult",
+      memo: "REVOLUT**7118*",
+    });
+    expect(legIn.row).toMatchObject({
+      transfer_account_id: "mbank",
+      payee: "Transfer ← mBank eKonto",
+      memo: "Apple Pay Top-Up by *7118",
+    });
+    expect(legOut.row.transfer_id).toBe(legIn.row.transfer_id);
+  });
+
+  it("szersze okno top-upu jest parametrem; zakup kartą o tej samej kwocie zostaje wydatkiem", () => {
+    const inflow = row({ id: "tu", account_id: "revolut", amount: 100, date: "2026-12-05", payee: "Apple Pay Top-Up by *7118" });
+    const charge = row({ id: "ch", account_id: "mbank", amount: -100, date: "2026-12-09", payee: "REVOLUT**7118*" });
+    const shop = row({ id: "sh", account_id: "mbank", amount: -100, date: "2026-12-05", payee: "ZABKA Z1234", category_id: "food" });
+    expect(planTransferAutoPairs([inflow, charge, shop]).pairs.map(([a, b]) => [a.id, b.id])).toEqual([["ch", "tu"]]);
+    expect(planTransferAutoPairs([inflow, charge, shop], { cardTopUpSlackDays: 3 }).pairs).toHaveLength(0);
+  });
+
+  it("top-up z wyciągu nie paruje się z ręcznie wpisanym wydatkiem", () => {
+    const inflow = row({ id: "tu", account_id: "revolut", amount: 150, payee: "Apple Pay Top-Up by *7118" });
+    const manual = row({ id: "m", account_id: "mbank", amount: -150, payee: "Revolut", source: "manual" });
+    expect(planTransferAutoPairs([inflow, manual]).pairs).toHaveLength(0);
+  });
+});
+
 describe("etykiety nogi transferu", () => {
   it("payee wg kierunku, kontrahent z banku zostaje w notatce", () => {
     expect(transferLegPayee(-1, "mBank")).toBe("Transfer → mBank");

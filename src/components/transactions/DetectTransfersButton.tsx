@@ -20,6 +20,8 @@ type TransferPairDto = {
   out: ScanTx;
   in: ScanTx;
   day_diff: number;
+  /** `card_topup` — zasilenie kartą (np. Apple Pay Top-Up), obie strony nazwane; inaczej zbieżność kwoty. */
+  kind?: "amount" | "card_topup";
   from_account: string | null;
   to_account: string | null;
 };
@@ -55,8 +57,9 @@ export function DetectTransfersButton({
         return;
       }
       setPairs(found);
-      // Ten sam dzień zaznaczony od razu; przesunięte daty wymagają spojrzenia.
-      setSelected(new Set(found.filter((p) => p.day_diff === 0).map(pairKey)));
+      // Ten sam dzień i zasilenia kartą (obie strony nazwane) zaznaczone od razu;
+      // przesunięte daty bez takiej pewności wymagają spojrzenia.
+      setSelected(new Set(found.filter((p) => p.day_diff === 0 || p.kind === "card_topup").map(pairKey)));
       setOpen(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Nie udało się wyszukać transferów");
@@ -144,6 +147,11 @@ export function DetectTransfersButton({
                         {formatDateShort(pair.out.date)}
                         {pair.day_diff > 0 && ` → ${formatDateShort(pair.in.date)}`}
                       </span>
+                      {pair.kind === "card_topup" && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+                          zasilenie kartą
+                        </span>
+                      )}
                     </div>
                     <div className="truncate">
                       {pair.from_account ?? "?"} → {pair.to_account ?? "?"}

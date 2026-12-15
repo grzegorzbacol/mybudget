@@ -5,7 +5,13 @@ import type { LidlSyncClient } from "./lidl-sync";
 import { money } from "./money";
 import { isSchemaLagError } from "./schema";
 import { isBalanceAdjustmentTx, isOpeningBalanceTx } from "./opening-balance";
-import { findTransferPairs, TRANSFER_DATE_SLACK_DAYS, type TransferScanTx } from "./transfer-scan";
+import {
+  findTransferPairs,
+  TRANSFER_CARD_TOPUP_SLACK_DAYS,
+  TRANSFER_DATE_SLACK_DAYS,
+  type TransferScanOptions,
+  type TransferScanTx,
+} from "./transfer-scan";
 import { updateTransferRow } from "./transfer-write";
 
 /**
@@ -17,6 +23,8 @@ import { updateTransferRow } from "./transfer-write";
  *  2. pozostałe przeciwstawne kwoty na różnych kontach, oba wiersze z importu
  *     (bank, CSV/OFX, zrzut ekranu), są parowane heurystycznie jak w skanie
  *     „Wykryj przelewy” — oba wyciągi widzą obie strony tego samego przelewu.
+ *     Dotyczy to też zasileń kartą („Apple Pay Top-Up by *7118” na Revolucie
+ *     ↔ „REVOLUT**…” na koncie karty), z szerszym oknem dat na księgowanie.
  */
 
 /** Wiersz z wyciągu (Enable Banking, CSV/OFX, zrzut ekranu) — nie ręczny i nie z paragonu. */
@@ -81,15 +89,14 @@ function legUpdate(
   };
 }
 
-export function planTransferAutoPairs(
-  rows: AutoPairTx[],
-  options: {
-    accountNames?: ReadonlyMap<string, string>;
-    slackDays?: number;
-  } = {}
-): AutoPairPlan {
+export type AutoPairOptions = TransferScanOptions & {
+  accountNames?: ReadonlyMap<string, string>;
+};
+
+export function planTransferAutoPairs(rows: AutoPairTx[], options: AutoPairOptions = {}): AutoPairPlan {
   const accountNames = options.accountNames ?? new Map<string, string>();
   const slackDays = options.slackDays ?? TRANSFER_DATE_SLACK_DAYS;
+  const cardTopUpSlackDays = options.cardTopUpSlackDays ?? TRANSFER_CARD_TOPUP_SLACK_DAYS;
   const pairs: AutoPairPlan["pairs"] = [];
   const used = new Set<string>();
 
@@ -135,7 +142,7 @@ export function planTransferAutoPairs(
   const heuristic = rows.filter(
     (tx) => !used.has(tx.id) && !isTransferTx(tx) && !isTechnicalRow(tx) && isImportedSource(tx.source)
   );
-  for (const pair of findTransferPairs(heuristic, slackDays)) {
+  for (const pair of findTransferPairs(heuristic, { slackDays, cardTopUpSlackDays })) {
     if (used.has(pair.out.id) || used.has(pair.in.id)) continue;
     used.add(pair.out.id);
     used.add(pair.in.id);
@@ -209,7 +216,7 @@ export const AUTOPAIR_SCAN_LIMIT = 4000;
 export async function pairOwnTransfers(
   supabase: AutoPairClient,
   familyId: string,
-  options: { accountNames?: ReadonlyMap<string, string>; slackDays?: number } = {}
+  options: AutoPairOptions = {}
 ): Promise<{ paired: number; errors: string[] }> {
   const { data, error } = await supabase
     .from("transactions")
@@ -243,6 +250,7 @@ export async function pairOwnTransfers(
   const plan = planTransferAutoPairs(rows, {
     accountNames,
     slackDays: options.slackDays ?? TRANSFER_DATE_SLACK_DAYS,
+    cardTopUpSlackDays: options.cardTopUpSlackDays ?? TRANSFER_CARD_TOPUP_SLACK_DAYS,
   });
   if (plan.pairs.length === 0) return { paired: 0, errors: [] };
   return applyTransferAutoPairs(supabase, familyId, plan);
