@@ -4,6 +4,7 @@ import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { psuHeadersFromRequest } from "@/lib/enable-banking";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { pairOwnTransfers, shouldRescanTransfers } from "@/lib/transfer-autopair";
 import {
   hasConnectedBank,
   isBankSyncFresh,
@@ -44,7 +45,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ skipped: true, reason: "not_configured", imported: 0 });
     }
     if (isBankSyncFresh(integration.lastSyncAt, staleHours)) {
-      return NextResponse.json({ skipped: true, reason: "fresh", imported: 0 });
+      // Bez pobierania z banku: reguły parowania i mapa kart mogły się zmienić
+      // od ostatniego syncu (wdrożenie, wpisana końcówka) — tani skan rejestru,
+      // najwyżej raz na kilka godzin na proces, zamiast czekać na kolejne pobranie.
+      let transfersPaired = 0;
+      if (shouldRescanTransfers(ctx.family.id)) {
+        const pairing = await pairOwnTransfers(supabase, ctx.family.id);
+        transfersPaired = pairing.paired;
+        if (pairing.paired > 0) invalidateFamilyBudgetCache(ctx.family.id);
+      }
+      return NextResponse.json({ skipped: true, reason: "fresh", imported: 0, transfersPaired });
     }
   }
 
