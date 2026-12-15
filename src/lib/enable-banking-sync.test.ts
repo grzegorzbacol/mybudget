@@ -507,6 +507,168 @@ describe("syncBankTransactions — ręczne wpisy nierozliczone", () => {
   });
 });
 
+describe("syncBankTransactions — wiersze z importu CSV", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const config = { appId: "app-1", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
+  const now = new Date("2026-12-10T12:00:00Z");
+  type Row = Record<string, unknown>;
+
+  function makeStore(seed: { transactions?: Row[]; receipts?: Row[] } = {}) {
+    const tables: Record<string, Row[]> = {
+      transactions: (seed.transactions ?? []).map((row) => ({ ...row })),
+      imported_receipts: (seed.receipts ?? []).map((row) => ({ ...row })),
+      accounts: [],
+      family_integrations: [
+        {
+          family_id: "fam",
+          provider: "enable_banking",
+          last_sync_at: "2026-12-09T12:00:00Z",
+          credentials: {
+            connections: [
+              { id: "c1", aspsp_name: "Revolut", session_id: "s1", account_map: { "uid-rev": "acc-revolut" } },
+            ],
+          },
+        },
+      ],
+      families: [{ id: "fam", start_date: null }],
+    };
+    let seq = 0;
+    const matches = (row: Row, desc: Desc) =>
+      desc.filters.every(({ method, args }) => {
+        const [column, a, b] = args as [string, unknown, unknown];
+        const value = row[column];
+        if (method === "eq") return value === a;
+        if (method === "in") return (a as unknown[]).includes(value);
+        if (method === "gte") return String(value) >= String(a);
+        if (method === "like") return String(value).startsWith(String(a).replace(/%$/, ""));
+        if (method === "not") return a === "is" ? value != null : value !== b;
+        return true;
+      });
+    const client = makeFakeClient((desc) => {
+      const rows = (tables[desc.table] ??= []);
+      if (desc.op === "insert") {
+        const row = { id: `new-${(seq += 1)}`, ...(desc.payload as Row) };
+        rows.push(row);
+        return { data: row, error: null };
+      }
+      const hit = rows.filter((row) => matches(row, desc));
+      if (desc.op === "update") {
+        hit.forEach((row) => Object.assign(row, desc.payload as Row));
+        return { data: hit[0] ?? null, error: null };
+      }
+      if (desc.op === "delete") {
+        tables[desc.table] = rows.filter((row) => !hit.includes(row));
+        return { data: null, error: null };
+      }
+      const single = desc.table === "family_integrations" || desc.table === "families";
+      return { data: single ? (hit[0] ?? null) : hit, error: null };
+    });
+    return { client, tables };
+  }
+
+  const bankReturns = (transactions: Row[]): typeof fetch =>
+    async () => new Response(JSON.stringify({ transactions }), { status: 200 });
+  const run = (client: BankSyncClient, fetchImpl: typeof fetch) =>
+    syncBankTransactions({ supabase: client, familyId: "fam", userId: "user-1", config, fetchImpl, now });
+
+  /** Wiersz wstawiony przez import CSV Revoluta sprzed poprawki parsera: odbiorca „Import CSV", data zlecenia. */
+  const csvRow = (patch: Row): Row => ({
+    family_id: "fam",
+    account_id: "acc-revolut",
+    source: "import",
+    cleared: true,
+    payee: "Import CSV",
+    memo: "Import CSV",
+    category_id: null,
+    transfer_id: null,
+    ...patch,
+  });
+  const incoming = (ref: string, amount: string, date: string, extra: Row = {}): Row => ({
+    entry_reference: ref,
+    transaction_amount: { amount, currency: "PLN" },
+    credit_debit_indicator: "CRDT",
+    status: "BOOK",
+    booking_date: date,
+    ...extra,
+  });
+
+  it("CSV +32,89 zł 5 gru i +300 zł 3 gru: bank (5 i 7 gru) potwierdza wiersze z pliku zamiast dołożyć kopie", async () => {
+    const { client, tables } = makeStore({
+      transactions: [
+        csvRow({ id: "tx-csv-a", date: "2026-12-05", amount: 32.89 }),
+        csvRow({ id: "tx-csv-b", date: "2026-12-03", amount: 300 }),
+        // Wiersz z pliku z prawdziwym odbiorcą i kopertą — bank go nie nadpisuje.
+        csvRow({ id: "tx-csv-c", date: "2026-12-05", amount: -87.43, payee: "Lidl", memo: "Import Revolut (CARD_PAYMENT)", category_id: "cat-food" }),
+      ],
+    });
+    const bank = [
+      incoming("ref-a", "32.89", "2026-12-05", { debtor: { name: "GRZEGORZ JACEK BACOL" } }),
+      incoming("ref-b", "300.00", "2026-12-07", { remittance_information: ["Apple Pay Top-Up by *7118"] }),
+      incoming("ref-c", "87.43", "2026-12-06", { credit_debit_indicator: "DBIT", creditor: { name: "LIDL SP. Z O.O." } }),
+      // Nowa operacja bez odpowiednika w pliku — wchodzi normalnie.
+      incoming("ref-d", "50.00", "2026-12-09", { credit_debit_indicator: "DBIT", creditor: { name: "Zabka" } }),
+    ];
+    const result = await run(client, bankReturns(bank));
+    expect(result).toMatchObject({ imported: 1, fileDuplicates: 3, reconciled: 0, duplicates: 0, errors: [] });
+    expect(tables.transactions).toHaveLength(4);
+    const byId = new Map(tables.transactions.map((row) => [row.id, row]));
+    expect(byId.get("tx-csv-a")).toMatchObject({ payee: "GRZEGORZ JACEK BACOL", date: "2026-12-05", amount: 32.89 });
+    expect(byId.get("tx-csv-b")).toMatchObject({
+      payee: "Apple Pay Top-Up by *7118",
+      memo: "Apple Pay Top-Up by *7118",
+      date: "2026-12-03",
+      amount: 300,
+    });
+    expect(byId.get("tx-csv-c")).toMatchObject({ payee: "Lidl", memo: "Import Revolut (CARD_PAYMENT)", category_id: "cat-food" });
+    expect(tables.imported_receipts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ external_id: "c1:ref-a", transaction_id: "tx-csv-a" }),
+        expect.objectContaining({ external_id: "c1:ref-b", transaction_id: "tx-csv-b" }),
+        expect.objectContaining({ external_id: "c1:ref-c", transaction_id: "tx-csv-c" }),
+        expect.objectContaining({ external_id: "c1:ref-d", transaction_id: expect.stringMatching(/^new-/) }),
+      ])
+    );
+
+    // Kolejny bieg: wszystko znane po identyfikatorze, nic nie dochodzi.
+    const again = await run(client, bankReturns(bank));
+    expect(again).toMatchObject({ imported: 0, fileDuplicates: 0, skipped: 4 });
+    expect(tables.transactions).toHaveLength(4);
+  });
+
+  it("pięć dni różnicy albo inna kwota to już nie ta sama operacja; wiersz z pliku już powiązany z bankiem nie łapie drugiej", async () => {
+    const { client, tables } = makeStore({
+      transactions: [
+        csvRow({ id: "tx-far", date: "2026-12-02", amount: 300 }),
+        csvRow({ id: "tx-other", date: "2026-12-07", amount: 299.99 }),
+        csvRow({ id: "tx-linked", date: "2026-12-07", amount: 120 }),
+      ],
+      receipts: [{ family_id: "fam", provider: "enable_banking", external_id: "c1:old", transaction_id: "tx-linked" }],
+    });
+    const result = await run(
+      client,
+      bankReturns([incoming("ref-b", "300.00", "2026-12-07"), incoming("ref-e", "120.00", "2026-12-08")])
+    );
+    expect(result).toMatchObject({ imported: 2, fileDuplicates: 0, errors: [] });
+    expect(tables.transactions).toHaveLength(5);
+    expect(tables.transactions.find((row) => row.id === "tx-far")).toMatchObject({ payee: "Import CSV" });
+  });
+
+  it("blokada z banku przejmuje wiersz z pliku, a jej zaksięgowanie go domyka bez kopii", async () => {
+    const { client, tables } = makeStore({
+      transactions: [csvRow({ id: "tx-csv-b", date: "2026-12-03", amount: 300 })],
+    });
+    const hold = await run(client, bankReturns([incoming("ref-hold", "300.00", "2026-12-07", { status: "PDNG" })]));
+    expect(hold).toMatchObject({ fileDuplicates: 1, pending: 0, imported: 0, errors: [] });
+    expect(tables.transactions).toHaveLength(1);
+    expect(tables.imported_receipts[0]).toMatchObject({ external_id: "c1:pdng:ref-hold", transaction_id: "tx-csv-b" });
+
+    const booked = await run(client, bankReturns([incoming("ref-hold", "300.00", "2026-12-07")]));
+    expect(booked).toMatchObject({ confirmed: 1, fileDuplicates: 0, imported: 0 });
+    expect(tables.transactions).toHaveLength(1);
+    expect(tables.transactions[0]).toMatchObject({ id: "tx-csv-b", cleared: true });
+  });
+});
+
 describe("syncBankTransactions — saldo według banku", () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const config = { appId: "app-1", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };

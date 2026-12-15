@@ -13,7 +13,13 @@ import {
 } from "./enable-banking";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
 import { money } from "./money";
-import { buildCrossAccountMatcher, DUPLICATE_DATE_SLACK_DAYS, type DuplicateMatchRow } from "./duplicate-scan";
+import {
+  buildCrossAccountMatcher,
+  DUPLICATE_DATE_SLACK_DAYS,
+  FILE_BANK_DUPLICATE_SLACK_DAYS,
+  type DuplicateMatchRow,
+} from "./duplicate-scan";
+import { isGenericBankPayee } from "./display-payee";
 import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-write";
 import { loadAccountNames, pairOwnTransfers, transferLegMemo, transferLegPayee } from "./transfer-autopair";
 import { routeVatTransfers } from "./subaccount-transfers";
@@ -247,6 +253,8 @@ export type BankSyncResult = {
   confirmed: number;
   /** Ręczne, nierozliczone wpisy, które bank potwierdził (ta sama kwota i data) zamiast dołożyć kopię. */
   reconciled: number;
+  /** Wiersze z importu pliku (CSV/OFX), które bank potwierdził (ta sama kwota, data ±kilka dni) zamiast dołożyć kopię. */
+  fileDuplicates: number;
   /** Blokady zwolnione przez bank bez zaksięgowania — usunięte z budżetu. */
   released: number;
   /** Przelewy między własnymi kontami sparowane w transfer (nie liczą się jako wydatek + przychód). */
@@ -528,14 +536,14 @@ export function matchOpenPending(
  */
 export const MANUAL_MATCH_SLACK_DAYS = 3;
 
-export function matchUnclearedManual(
-  open: OpenPending[],
+export function matchUnclearedManual<T extends Pick<OpenPending, "date" | "amount" | "used">>(
+  open: T[],
   booked: { amount: number; date: string },
   slackDays = MANUAL_MATCH_SLACK_DAYS
-): OpenPending | null {
+): T | null {
   const earliest = addDaysIso(booked.date, -slackDays);
   const latest = addDaysIso(booked.date, slackDays);
-  let best: OpenPending | null = null;
+  let best: T | null = null;
   let bestDiff = Infinity;
   for (const candidate of open) {
     if (candidate.used) continue;
@@ -587,6 +595,92 @@ async function loadUnclearedManual(
       transfer: row.transfer_id != null,
       used: false,
     }));
+}
+
+/** Wiersz z importu pliku (CSV/OFX/zrzut) na koncie — kandydat na kopię operacji z banku. */
+export type FileImportRow = OpenPending & { payee: string; memo: string | null; cleared: boolean };
+
+/**
+ * Wiersze z importu pliku na koncie w oknie synchronizacji (±zakładka): import
+ * bez wpisu dedupe żadnego providera — ani bank, ani paragon ich nie wprowadził.
+ * Plik ma datę operacji, bank datę księgowania (Revolut: Started vs Completed
+ * Date), więc ta sama operacja może się różnić datą o kilka dni.
+ */
+async function loadFileImports(
+  supabase: BankSyncClient,
+  familyId: string,
+  accountId: string,
+  dateFrom: string
+): Promise<FileImportRow[]> {
+  const loadTx = (columns: string) =>
+    supabase
+      .from("transactions")
+      .select(columns)
+      .eq("family_id", familyId)
+      .eq("account_id", accountId)
+      .eq("source", "import")
+      .gte("date", addDaysIso(dateFrom, -FILE_BANK_DUPLICATE_SLACK_DAYS));
+  let res = await loadTx("id, date, amount, payee, memo, cleared, transfer_id");
+  if (res.error) res = await loadTx("id, date, amount, payee, memo, cleared");
+  const rows = (Array.isArray(res.data) ? res.data : [])
+    .map(
+      (row) =>
+        row as {
+          id?: unknown;
+          date?: unknown;
+          amount?: unknown;
+          payee?: unknown;
+          memo?: unknown;
+          cleared?: unknown;
+          transfer_id?: unknown;
+        }
+    )
+    .filter(
+      (row): row is { id: string; date: string; amount: unknown; payee?: unknown; memo?: unknown; cleared?: unknown; transfer_id?: unknown } =>
+        typeof row.id === "string" && typeof row.date === "string"
+    );
+  if (rows.length === 0) return [];
+
+  const { data: linkedRows } = await supabase
+    .from("imported_receipts")
+    .select("transaction_id")
+    .eq("family_id", familyId)
+    .in(
+      "transaction_id",
+      rows.map((row) => row.id)
+    );
+  const linked = new Set(
+    (Array.isArray(linkedRows) ? linkedRows : []).map((row) =>
+      String((row as { transaction_id?: unknown }).transaction_id)
+    )
+  );
+  return rows
+    .filter((row) => !linked.has(row.id))
+    .map((row) => ({
+      externalId: "",
+      id: row.id,
+      date: row.date,
+      amount: Number(row.amount),
+      payee: typeof row.payee === "string" ? row.payee : "",
+      memo: typeof row.memo === "string" ? row.memo : null,
+      cleared: row.cleared !== false,
+      transfer: row.transfer_id != null,
+      used: false,
+    }));
+}
+
+/** Pola do nadpisania w wierszu z pliku, gdy bank zna lepszego odbiorcę (plik miał tylko „Import CSV"). */
+export function fileImportPatch(
+  existing: Pick<FileImportRow, "payee" | "memo" | "cleared">,
+  bank: { payee: string; memo: string | null }
+): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {};
+  if (isGenericBankPayee(existing.payee) && bank.payee && !isGenericBankPayee(bank.payee)) {
+    patch.payee = bank.payee;
+    if (bank.memo) patch.memo = bank.memo;
+  }
+  if (!existing.cleared) patch.cleared = true;
+  return Object.keys(patch).length > 0 ? patch : null;
 }
 
 /** Otwarte blokady połączenia na danym koncie (bez tych przejętych przez paragon). */
@@ -747,6 +841,7 @@ export async function syncBankTransactions(options: {
     pending: 0,
     confirmed: 0,
     reconciled: 0,
+    fileDuplicates: 0,
     released: 0,
     transfersPaired: 0,
     vatRouted: 0,
@@ -818,6 +913,7 @@ export async function syncBankTransactions(options: {
       const openPending = await loadOpenPending(supabase, familyId, connection.id, accountId);
       if (inRange.length === 0 && openPending.length === 0) continue;
       const manualOpen = inRange.length > 0 ? await loadUnclearedManual(supabase, familyId, accountId, dateFrom) : [];
+      const fileImports = inRange.length > 0 ? await loadFileImports(supabase, familyId, accountId, dateFrom) : [];
 
       const ids = [
         ...bookedRows.map((tx) => dedupeExternalId(connection.id, tx.externalId)),
@@ -951,6 +1047,32 @@ export async function syncBankTransactions(options: {
             continue;
           }
         }
+        // Ta sama operacja weszła wcześniej z pliku (CSV/OFX): plik ma datę
+        // zlecenia, bank datę księgowania, stąd szersze okno. Wiersz z pliku
+        // zostaje (z kopertą), dostaje identyfikator banku i — gdy miał tylko
+        // „Import CSV" — prawdziwego odbiorcę; kopia z banku nie wchodzi.
+        const fileRow = matchUnclearedManual(fileImports, tx, FILE_BANK_DUPLICATE_SLACK_DAYS);
+        if (fileRow) {
+          fileRow.used = true;
+          const patch = fileImportPatch(fileRow, tx);
+          const repaired = patch
+            ? await supabase.from("transactions").update(patch).eq("id", fileRow.id).eq("family_id", familyId)
+            : { error: null };
+          const dedupe = repaired.error
+            ? repaired
+            : await supabase.from("imported_receipts").insert({
+                family_id: familyId,
+                provider: ENABLE_BANKING_PROVIDER,
+                external_id: externalId,
+                transaction_id: fileRow.id,
+              });
+          if (dedupe.error) {
+            result.errors.push(`Transakcja ${tx.date} ${tx.payee}: dedup wiersza z pliku — ${dedupe.error.message}`);
+            continue;
+          }
+          result.fileDuplicates += 1;
+          continue;
+        }
         try {
           const ownTarget = tx.counterpartyIban ? ibanToAccount.get(tx.counterpartyIban) : undefined;
           const ownTransfer = ownTarget && ownTarget !== accountId ? ownTarget : null;
@@ -1015,6 +1137,24 @@ export async function syncBankTransactions(options: {
         if (known.has(pendingId) || known.has(settledPendingExternalId(connection.id, tx.externalId))) continue;
         // Paragon tej płatności już jest w budżecie — blokada byłaby jego kopią.
         if (tx.amount < 0 && receiptMatcher.match(accountId, tx.amount, tx.date)) continue;
+        // Operacja z pliku (CSV/OFX) już jest w budżecie: od teraz śledzimy ją jak
+        // blokadę z banku (zaksięgowanie ją potwierdzi i wpisze identyfikator).
+        const fileRow = matchUnclearedManual(fileImports, tx, FILE_BANK_DUPLICATE_SLACK_DAYS);
+        if (fileRow) {
+          fileRow.used = true;
+          const track = await supabase.from("imported_receipts").insert({
+            family_id: familyId,
+            provider: ENABLE_BANKING_PROVIDER,
+            external_id: pendingId,
+            transaction_id: fileRow.id,
+          });
+          if (track.error) {
+            result.errors.push(`Blokada ${tx.date} ${tx.payee}: powiązanie z wierszem z pliku — ${track.error.message}`);
+            continue;
+          }
+          result.fileDuplicates += 1;
+          continue;
+        }
         // Ręczny, nierozliczony wpis to już ta blokada: od teraz śledzimy go jak
         // blokadę z banku (zaksięgowanie go potwierdzi, zwolnienie — usunie).
         const manual = matchUnclearedManual(manualOpen, tx);

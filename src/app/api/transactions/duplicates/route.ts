@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthContext } from "@/lib/api-helpers";
 import { isMissingRelationError, isSchemaLagError } from "@/lib/schema";
 import { findImportDuplicatePairs, type DuplicateScanTx } from "@/lib/duplicate-scan";
+import { ENABLE_BANKING_PROVIDER } from "@/lib/enable-banking";
 
 export const dynamic = "force-dynamic";
 
@@ -34,16 +35,21 @@ export async function GET() {
 
   const receiptRes = await ctx.supabase
     .from("imported_receipts")
-    .select("transaction_id")
+    .select("transaction_id, provider")
     .eq("family_id", ctx.family.id);
   if (receiptRes.error && !isMissingRelationError(receiptRes.error.message)) {
     return NextResponse.json({ error: receiptRes.error.message }, { status: 500 });
   }
-  const receiptLinked = new Set(
-    (receiptRes.data ?? [])
-      .map((row) => (row as { transaction_id?: unknown }).transaction_id)
-      .filter((id): id is string => typeof id === "string")
-  );
+  // Paragony (Lidl Plus itp.) a wiersze z synchronizacji banku to różne rzeczy:
+  // paragon wygrywa z każdą kopią, bank tylko z wierszem z pliku bez identyfikatora.
+  const receiptLinked = new Set<string>();
+  const bankLinked = new Set<string>();
+  for (const raw of receiptRes.data ?? []) {
+    const row = raw as { transaction_id?: unknown; provider?: unknown };
+    if (typeof row.transaction_id !== "string") continue;
+    if (row.provider === ENABLE_BANKING_PROVIDER) bankLinked.add(row.transaction_id);
+    else receiptLinked.add(row.transaction_id);
+  }
 
   const { data: accounts } = await ctx.supabase
     .from("accounts")
@@ -55,7 +61,8 @@ export async function GET() {
 
   const pairs = findImportDuplicatePairs(
     (txRes.data ?? []) as unknown as DuplicateScanTx[],
-    receiptLinked
+    receiptLinked,
+    { bankLinked }
   );
 
   return NextResponse.json({

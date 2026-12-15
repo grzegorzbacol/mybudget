@@ -79,6 +79,7 @@ export async function POST(request: Request) {
         pending: result.pending,
         confirmed: result.confirmed,
         reconciled: result.reconciled ?? 0,
+        fileDuplicates: result.fileDuplicates ?? 0,
         released: result.released,
         transfersPaired: result.transfersPaired ?? 0,
         vatRouted: result.vatRouted ?? 0,
@@ -101,6 +102,7 @@ function hasBankSyncChanges(result: BankSyncResult): boolean {
     result.pending > 0 ||
     result.confirmed > 0 ||
     result.reconciled > 0 ||
+    result.fileDuplicates > 0 ||
     result.released > 0 ||
     result.transfersPaired > 0 ||
     result.vatRouted > 0
@@ -110,7 +112,9 @@ function hasBankSyncChanges(result: BankSyncResult): boolean {
 function pendingSummary(result: BankSyncResult): string {
   return `${result.pending ? `, dodano ${result.pending} blokad` : ""}${
     result.confirmed ? `, zaksięgowano ${result.confirmed} blokad` : ""
-  }${result.reconciled ? `, potwierdzono ${result.reconciled} ręcznych wpisów` : ""}${result.released ? `, usunięto ${result.released} zwolnionych blokad` : ""}${
+  }${result.reconciled ? `, potwierdzono ${result.reconciled} ręcznych wpisów` : ""}${
+    result.fileDuplicates ? `, potwierdzono ${result.fileDuplicates} wierszy z importu CSV/OFX` : ""
+  }${result.released ? `, usunięto ${result.released} zwolnionych blokad` : ""}${
     result.transfersPaired ? `, sparowano ${result.transfersPaired} przelewów własnych` : ""
   }${result.vatRouted ? `, przeksięgowano ${result.vatRouted} przelewów VAT na Subkonto VAT` : ""}`;
 }
