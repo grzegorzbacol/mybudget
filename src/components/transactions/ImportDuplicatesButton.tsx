@@ -108,9 +108,11 @@ export function ImportDuplicatesButton({
             <DialogTitle>Duplikaty importów ({pairs.length})</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Ta sama kwota i data (lub dzień różnicy) na jednym koncie. Zostaje bogatsza
-            transakcja (paragon Lidl Plus z podziałem na koperty, wpis ręczny) — zaznaczona
-            kopia zostanie usunięta.
+            Ta sama kwota i data (lub dzień różnicy) na jednym koncie; wiersz z pliku CSV/OFX
+            i ta sama operacja z synchronizacji banku łączą się też przy kilku dniach różnicy
+            (data zlecenia vs księgowania). Zostaje bogatsza transakcja (paragon Lidl Plus
+            z podziałem na koperty, wpis ręczny, wpis z kopertą) — zaznaczona kopia zostanie
+            usunięta.
           </p>
           <div className="space-y-2">
             {pairs.map((pair) => (

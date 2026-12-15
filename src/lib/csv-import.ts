@@ -3,13 +3,26 @@ import { importPayeeFields, isGenericBankPayee, pickRichestDescription } from ".
 import { money } from "./money";
 
 export interface CsvRow {
+  /** Data księgowania (Revolut: Completed Date). */
   date: string;
   payee: string;
   amount: number;
   memo?: string;
+  /**
+   * Data zlecenia operacji, gdy bank podaje ją osobno (Revolut: Started Date).
+   * Starsze importy zapisywały ją jako `date` — przy ponownym imporcie
+   * taki wiersz nadal jest rozpoznawany po tej dacie.
+   */
+  startedDate?: string;
 }
 
-type BankFormat = "pko" | "ing" | "mbank" | "generic";
+type BankFormat = "pko" | "ing" | "mbank" | "revolut" | "generic";
+
+/** Waluta budżetu — wiersze Revoluta w innych walutach pomijamy (jak synchronizacja banku). */
+const CSV_BUDGET_CURRENCY = "PLN";
+
+/** Revolut: tylko zrealizowane operacje; PENDING to blokada (CSV nie śledzi jej zaksięgowania), REVERTED/DECLINED/FAILED nie ruszyły salda. */
+const REVOLUT_IMPORTED_STATES = new Set(["COMPLETED"]);
 
 function parseAmount(value: string): number {
   let cleaned = value
@@ -87,6 +100,8 @@ function descriptionIndex(format: BankFormat, headers: string[]): number {
       if (tytul >= 0) return tytul;
       return col(headers, "opis");
     }
+    case "revolut":
+      return exactCol(headers, "description");
     default:
       return col(headers, "payee", "tytuł", "tytul", "opis", "kontrahent");
   }
@@ -129,6 +144,15 @@ function looksLikeHeader(headers: string[]): boolean {
 
 export function detectBankFormat(headers: string[]): BankFormat {
   const h = headers.map((x) => x.toLowerCase());
+  // Revolut: Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
+  if (
+    h.some((x) => x === "started date") &&
+    h.some((x) => x === "completed date") &&
+    h.some((x) => x === "description") &&
+    h.some((x) => x === "amount")
+  ) {
+    return "revolut";
+  }
   const hashed = h.some((x) => x.startsWith("#"));
   const hasOpis = h.some((x) => x.includes("opis"));
   const hasTytul = h.some((x) => x.includes("tytuł") || x.includes("tytul"));
@@ -158,6 +182,56 @@ function col(headers: string[], ...needles: string[]): number {
   });
 }
 
+function exactCol(headers: string[], name: string): number {
+  return headers.findIndex((header) => header.trim().toLowerCase() === name);
+}
+
+/**
+ * Wiersz eksportu Revoluta. Odbiorca = Description („Apple Pay Top-Up by *7118",
+ * „Payment from Jan Kowalski", nazwa sklepu); data = Completed Date (księgowanie),
+ * Started Date trafia do `startedDate` i do notatki, gdy się różni. Opłata
+ * (Fee) jest osobną pozycją, bo Amount jej nie zawiera, a bank raportuje ją
+ * oddzielnie. Zwraca [] dla wierszy w stanie innym niż COMPLETED i w obcej walucie.
+ */
+function parseRevolutRow(headers: string[], cols: string[]): CsvRow[] {
+  const completed = cell(headers, cols, "completed date");
+  const started = cell(headers, cols, "started date");
+  const amountIdx = exactCol(headers, "amount");
+  if (amountIdx < 0 || (!completed && !started)) return [];
+
+  const state = cell(headers, cols, "state").toUpperCase();
+  if (state && !REVOLUT_IMPORTED_STATES.has(state)) return [];
+  const currency = cell(headers, cols, "currency").toUpperCase();
+  if (currency && currency !== CSV_BUDGET_CURRENCY) return [];
+
+  const type = cell(headers, cols, "type").toUpperCase();
+  const date = parseDate(completed || started);
+  const startedDate = started ? parseDate(started) : "";
+  const description = (cols[exactCol(headers, "description")] ?? "").trim();
+  const noteParts = [type, startedDate && startedDate !== date ? `zlecono ${startedDate}` : ""].filter(Boolean);
+  const fallbackMemo = noteParts.length ? `Import Revolut (${noteParts.join(", ")})` : "Import Revolut";
+
+  const rows: CsvRow[] = [];
+  const main: CsvRow = {
+    date,
+    ...importPayeeFields(description || type, fallbackMemo),
+    amount: parseAmount(cols[amountIdx]),
+  };
+  if (startedDate && startedDate !== date) main.startedDate = startedDate;
+  rows.push(main);
+
+  const fee = parseAmount(cell(headers, cols, "fee"));
+  if (fee !== 0) {
+    rows.push({
+      date,
+      payee: `Opłata Revolut${description ? `: ${description}` : ""}`,
+      amount: -Math.abs(fee),
+      memo: `Import Revolut (FEE${type ? ` ${type}` : ""})`,
+    });
+  }
+  return rows;
+}
+
 export function parseBankCsvBytes(bytes: Uint8Array): CsvRow[] {
   return parseBankCsv(decodeBankFileBytes(bytes));
 }
@@ -177,6 +251,11 @@ export function parseBankCsv(content: string): CsvRow[] {
     if (rawCols.length < 2) continue;
     if (rawCols[0].startsWith("#") && !/^\d/.test(rawCols[0].replace("#", ""))) continue;
     const cols = foldExtraField(rawCols, headers.length, descIdx);
+
+    if (format === "revolut") {
+      rows.push(...parseRevolutRow(headers, cols).filter((row) => row.date));
+      continue;
+    }
 
     let row: CsvRow | null = null;
 
@@ -251,6 +330,11 @@ function sameDate(a: string, b: string): boolean {
   return a.slice(0, 10) === b.slice(0, 10);
 }
 
+/** Istniejący wiersz pasuje datą do importowanego: po dacie księgowania albo dacie zlecenia (stare importy Revoluta). */
+function sameDateAsRow(tx: ExistingImportTx, row: CsvRow): boolean {
+  return sameDate(tx.date, row.date) || (!!row.startedDate && sameDate(tx.date, row.startedDate));
+}
+
 /**
  * Re-import repair: fill merchant names on existing generic-op rows (same date+amount)
  * instead of inserting duplicates. Rows matching an existing transaction by
@@ -271,7 +355,7 @@ export function planImportedPayeeUpdates<T extends CsvRow>(
 
   for (const row of incoming) {
     const exact = unused.find(
-      (tx) => !tx.used && sameDate(tx.date, row.date) && sameAmount(tx.amount, row.amount) && tx.payee === row.payee
+      (tx) => !tx.used && sameDateAsRow(tx, row) && sameAmount(tx.amount, row.amount) && tx.payee === row.payee
     );
     if (exact) {
       exact.used = true;
@@ -282,7 +366,7 @@ export function planImportedPayeeUpdates<T extends CsvRow>(
     const generic = unused.find(
       (tx) =>
         !tx.used &&
-        sameDate(tx.date, row.date) &&
+        sameDateAsRow(tx, row) &&
         sameAmount(tx.amount, row.amount) &&
         isGenericBankPayee(tx.payee) &&
         !isGenericBankPayee(row.payee)
@@ -300,7 +384,7 @@ export function planImportedPayeeUpdates<T extends CsvRow>(
     // Ta sama data i kwota pod inną nazwą (paragon Lidl Plus "Lidl Ruda Śląska"
     // vs wiersz banku "LIDL SP. Z O.O.") to jedna transakcja — nie wstawiaj kopii.
     const sameMoment = unused.find(
-      (tx) => !tx.used && sameDate(tx.date, row.date) && sameAmount(tx.amount, row.amount)
+      (tx) => !tx.used && sameDateAsRow(tx, row) && sameAmount(tx.amount, row.amount)
     );
     if (sameMoment) {
       sameMoment.used = true;

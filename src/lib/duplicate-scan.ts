@@ -4,6 +4,14 @@ import { daysBetween } from "./bank-screenshot-match";
 
 export const DUPLICATE_DATE_SLACK_DAYS = 1;
 
+/**
+ * Szersze okno dla pary „wiersz z pliku (CSV/OFX/zrzut) ↔ ta sama operacja
+ * z synchronizacji banku": plik ma datę operacji, bank datę księgowania
+ * (Revolut: Started vs Completed Date, przelewy przez weekend), więc różnica
+ * sięga kilku dni. Zwykłe pary zostają przy DUPLICATE_DATE_SLACK_DAYS.
+ */
+export const FILE_BANK_DUPLICATE_SLACK_DAYS = 4;
+
 export type DuplicateScanTx = {
   id: string;
   account_id: string;
@@ -27,16 +35,40 @@ export type DuplicatePair = {
 
 /**
  * Keeper: paragon Lidl (splity + lista zakupów) > wpis ręczny > ma kopertę >
- * konkretna nazwa sklepu zamiast "ZAKUP PRZY UŻYCIU KARTY".
+ * wiersz z synchronizacji banku (ma identyfikator, bank go nie wprowadzi
+ * drugi raz) > konkretna nazwa sklepu zamiast "ZAKUP PRZY UŻYCIU KARTY".
  */
-function keeperScore(tx: DuplicateScanTx, receiptLinked: ReadonlySet<string>): number {
+function keeperScore(
+  tx: DuplicateScanTx,
+  receiptLinked: ReadonlySet<string>,
+  bankLinked: ReadonlySet<string>
+): number {
   let score = 0;
   if (receiptLinked.has(tx.id)) score += 8;
   if (tx.source && tx.source !== "import") score += 4;
-  if (tx.category_id) score += 2;
+  if (tx.category_id) score += 3;
+  if (bankLinked.has(tx.id)) score += 1;
   if (!isGenericBankPayee(tx.payee)) score += 1;
   return score;
 }
+
+/** Wiersz z importu pliku (CSV/OFX/zrzut ekranu): import bez wpisu dedupe żadnego providera. */
+function isFileImport(
+  tx: DuplicateScanTx,
+  receiptLinked: ReadonlySet<string>,
+  bankLinked: ReadonlySet<string>
+): boolean {
+  return tx.source === "import" && !receiptLinked.has(tx.id) && !bankLinked.has(tx.id);
+}
+
+export type DuplicateScanOptions = {
+  /** Okno dat dla zwykłych par (domyślnie DUPLICATE_DATE_SLACK_DAYS). */
+  slackDays?: number;
+  /** Transakcje wprowadzone przez synchronizację banku (wpis dedupe Enable Banking). */
+  bankLinked?: ReadonlySet<string>;
+  /** Okno dat dla pary plik ↔ bank (domyślnie FILE_BANK_DUPLICATE_SLACK_DAYS). */
+  fileBankSlackDays?: number;
+};
 
 export type DuplicateMatchRow = { id: string; account_id: string; date: string; amount: number };
 
@@ -117,7 +149,8 @@ export function buildCrossAccountMatcher(rows: DuplicateMatchRow[], slackDays = 
 
 /**
  * Znajduje pary duplikatów wśród już zapisanych transakcji: to samo konto,
- * ta sama kwota, data identyczna lub przesunięta o `slackDays` dni.
+ * ta sama kwota, data identyczna lub przesunięta o `slackDays` dni (para
+ * „wiersz z pliku ↔ wiersz z banku": do `fileBankSlackDays`).
  * Dwa prawdziwe paragony Lidl o tej samej kwocie to nie duplikat (dedup po
  * external_id już je rozróżnił), podobnie dwa wpisy ręczne — parujemy tylko,
  * gdy przynajmniej jedna strona pochodzi z importu. Nogi transferów pomijamy.
@@ -125,8 +158,18 @@ export function buildCrossAccountMatcher(rows: DuplicateMatchRow[], slackDays = 
 export function findImportDuplicatePairs(
   rows: DuplicateScanTx[],
   receiptLinked: ReadonlySet<string>,
-  slackDays = DUPLICATE_DATE_SLACK_DAYS
+  options: DuplicateScanOptions = {}
 ): DuplicatePair[] {
+  const slackDays = options.slackDays ?? DUPLICATE_DATE_SLACK_DAYS;
+  const bankLinked = options.bankLinked ?? new Set<string>();
+  const fileBankSlackDays = Math.max(slackDays, options.fileBankSlackDays ?? FILE_BANK_DUPLICATE_SLACK_DAYS);
+  const pairSlack = (a: DuplicateScanTx, b: DuplicateScanTx): number => {
+    const fileVsBank =
+      (bankLinked.has(a.id) && isFileImport(b, receiptLinked, bankLinked)) ||
+      (bankLinked.has(b.id) && isFileImport(a, receiptLinked, bankLinked));
+    return fileVsBank ? fileBankSlackDays : slackDays;
+  };
+
   const groups = new Map<string, DuplicateScanTx[]>();
   for (const tx of rows) {
     if (tx.transfer_id) continue;
@@ -150,13 +193,15 @@ export function findImportDuplicatePairs(
         if (used.has(b.id)) continue;
         const gap = daysBetween(a.date, b.date);
         if (gap === null) continue;
-        if (gap > slackDays) break; // posortowane po dacie — dalej tylko większe odstępy
+        if (gap > fileBankSlackDays) break; // posortowane po dacie — dalej tylko większe odstępy
+        if (gap > pairSlack(a, b)) continue;
 
         const bothReceipts = receiptLinked.has(a.id) && receiptLinked.has(b.id);
         const anyImport = a.source === "import" || b.source === "import";
         if (bothReceipts || !anyImport) continue;
 
-        const [keep, drop] = keeperScore(b, receiptLinked) > keeperScore(a, receiptLinked) ? [b, a] : [a, b];
+        const [keep, drop] =
+          keeperScore(b, receiptLinked, bankLinked) > keeperScore(a, receiptLinked, bankLinked) ? [b, a] : [a, b];
         pairs.push({ keep, drop, exactDate: gap === 0 });
         used.add(a.id);
         used.add(b.id);

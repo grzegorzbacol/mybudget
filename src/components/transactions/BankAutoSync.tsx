@@ -12,6 +12,7 @@ const CHANGE_COUNTERS = [
   "pending",
   "confirmed",
   "reconciled",
+  "fileDuplicates",
   "released",
   "transfersPaired",
 ] as const;
