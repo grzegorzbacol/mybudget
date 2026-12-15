@@ -52,6 +52,7 @@ import {
   matchesActivityBucket,
   matchesCategoryFilter,
   matchesLedgerKind,
+  needsBudgetCategory,
   transactionAmountClass,
   transactionRegisterHint,
   transferDirectionLabel,
@@ -579,13 +580,15 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
           const income = !transfer && Number(t.amount) > 0;
           const initials = t.profile?.display_name?.slice(0, 2).toUpperCase();
           const subaccountKind = needsSubaccountTarget(t);
+          const uncategorized = !t.payment_unconfirmed && !subaccountKind && needsBudgetCategory(t);
           return (
           <div
             key={t.id}
             className={cn(
               "flex items-stretch gap-2 rounded-xl border bg-card transition-colors hover:bg-muted/30",
               (t.payment_unconfirmed || subaccountKind) &&
-                "border-destructive/60 bg-destructive/5 hover:bg-destructive/10"
+                "border-destructive/60 bg-destructive/5 hover:bg-destructive/10",
+              uncategorized && "border-warning/60 bg-warning/[0.07] hover:bg-warning/[0.12]"
             )}
           >
             <div
@@ -616,7 +619,9 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
                       ? "bg-success/12 text-success"
                       : t.category
                         ? "bg-accent"
-                        : "bg-muted text-muted-foreground"
+                        : uncategorized
+                          ? "bg-warning/15 text-warning"
+                          : "bg-muted text-muted-foreground"
                 )}
               >
                 {transfer ? (
