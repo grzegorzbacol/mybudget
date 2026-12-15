@@ -22,7 +22,7 @@ import { Explainer } from "@/components/Explainer";
 import { ChartCard, DonutChart, RealizationBar, formatPercent, percentOf, seriesColor } from "@/components/charts";
 import { formatCurrency, formatDateShort, formatTransactionCount, getMonthLabel } from "@/lib/format";
 import { MONTH_LONG } from "@/components/charts/chart-theme";
-import { categoryTransactionsHref } from "@/lib/transaction-list";
+import { activityTransactionsHref, categoryTransactionsHref } from "@/lib/transaction-list";
 import type { HighlightTone, MonthChange, MonthSummary } from "@/lib/month-summary";
 import { cn } from "@/lib/utils";
 
@@ -81,6 +81,7 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
           value={formatCurrency(totals.income)}
           tone="positive"
           icon={ArrowUpRight}
+          href={activityTransactionsHref("income", summary.year, summary.month)}
           hint={
             previousTotals.income > 0.004 || totals.income > 0.004 ? (
               <ChangeBadge change={change.income} goodWhenUp label={prevLabel} />
@@ -88,13 +89,14 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
               "Brak przychodów w tym i poprzednim miesiącu."
             )
           }
-          help="Wpływy na konta w budżecie: wynagrodzenie i inne przychody. Transfery między własnymi kontami i zwroty do kopert nie liczą się jako przychód."
+          help="Wpływy na konta w budżecie: wynagrodzenie i inne przychody. Transfery między własnymi kontami i zwroty do kopert nie liczą się jako przychód. Kliknij kartę, żeby zobaczyć transakcje, które składają się na tę kwotę."
         />
         <StatCard
           label="Wydatki"
           value={formatCurrency(totals.expense)}
           tone="negative"
           icon={ArrowDownRight}
+          href={activityTransactionsHref("expense", summary.year, summary.month)}
           hint={
             previousTotals.expense > 0.004 || totals.expense > 0.004 ? (
               <ChangeBadge change={change.expense} goodWhenUp={false} label={prevLabel} />
@@ -102,7 +104,7 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
               "Brak wydatków w tym i poprzednim miesiącu."
             )
           }
-          help="Faktyczne wydatki z kont w budżecie, razem z wpłatami do kopert oszczędnościowych. Zakupy kartą liczą się w dniu zakupu, spłata karty to transfer."
+          help="Faktyczne wydatki z kont w budżecie, razem z wpłatami do kopert oszczędnościowych. Zakupy kartą liczą się w dniu zakupu, spłata karty to transfer. Kliknij kartę, żeby zobaczyć transakcje, które składają się na tę kwotę."
         />
         <StatCard
           label="Saldo miesiąca"

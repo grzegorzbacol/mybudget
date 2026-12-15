@@ -5,6 +5,7 @@ import {
   matchesActivityBucket,
   matchesLedgerKind,
   readAccountFilter,
+  activityTransactionsHref,
   categoryTransactionsHref,
   matchesCategoryFilter,
   readLedgerPeriod,
@@ -292,6 +293,8 @@ describe("opening balances in the register", () => {
   it("links a dashboard category row to its month's transactions", () => {
     expect(categoryTransactionsHref("cat-1", 2026, 12)).toBe("/transactions?category=cat-1&year=2026&month=12");
     expect(categoryTransactionsHref(null, 2026, 12)).toBe(uncategorizedQueueHref(2026, 12));
+    expect(activityTransactionsHref("income", 2026, 12)).toBe("/transactions?filter=income&year=2026&month=12");
+    expect(activityTransactionsHref("expense", 2026, 1)).toBe("/transactions?filter=expense&year=2026&month=1");
   });
 
   it("matches a category by main envelope or by split line", () => {

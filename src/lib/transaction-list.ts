@@ -119,6 +119,13 @@ export function uncategorizedQueueHref(year: number, month: number): string {
   return `/transactions?filter=uncategorized&year=${year}&month=${month}`;
 }
 
+export type ActivityBucketKind = "income" | "expense";
+
+/** Where the Income / Expenses cards (month summary) lead: the month's list filtered to exactly the rows the card adds up. */
+export function activityTransactionsHref(kind: ActivityBucketKind, year: number, month: number): string {
+  return `/transactions?filter=${kind}&year=${year}&month=${month}`;
+}
+
 export const CATEGORY_QUERY_PARAM = "category";
 
 /** Where a category row (dashboard, reports) leads: its month's transactions, or the uncategorized queue. */

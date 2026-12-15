@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { HelpTip } from "@/components/HelpTip";
 
@@ -31,6 +32,7 @@ export function StatCard({
   onClick,
   active = false,
   activeHint,
+  href,
 }: {
   label: React.ReactNode;
   value: React.ReactNode;
@@ -48,22 +50,23 @@ export function StatCard({
   active?: boolean;
   /** Replaces `hint` while active, e.g. "Kliknij, żeby pokazać wszystkie". */
   activeHint?: React.ReactNode;
+  /** Makes the card a link (e.g. to the transactions that add up to the value). */
+  href?: string;
 }) {
   const t = TONE[tone];
   const clickable = typeof onClick === "function";
-  const Wrapper = clickable ? "button" : "div";
-  return (
-    <Wrapper
-      {...(clickable ? { type: "button" as const, onClick, "aria-pressed": active } : {})}
-      className={cn(
-        "relative flex flex-col gap-1 rounded-xl border border-border/70 border-l-4 bg-card p-4 shadow-card sm:p-5",
-        t.bar,
-        clickable &&
-          "w-full cursor-pointer text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        clickable && active && "bg-accent/60 ring-2 ring-ring/60",
-        className
-      )}
-    >
+  const isLink = typeof href === "string" && !clickable;
+  const interactive = clickable || isLink;
+  const classes = cn(
+    "relative flex flex-col gap-1 rounded-xl border border-border/70 border-l-4 bg-card p-4 shadow-card sm:p-5",
+    t.bar,
+    interactive &&
+      "w-full cursor-pointer text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    clickable && active && "bg-accent/60 ring-2 ring-ring/60",
+    className
+  );
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3">
         <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
           {label}
@@ -82,6 +85,21 @@ export function StatCard({
         <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
       ) : null}
       {children}
-    </Wrapper>
+    </>
   );
+  if (isLink) {
+    return (
+      <Link href={href as string} className={classes}>
+        {body}
+      </Link>
+    );
+  }
+  if (clickable) {
+    return (
+      <button type="button" onClick={onClick} aria-pressed={active} className={classes}>
+        {body}
+      </button>
+    );
+  }
+  return <div className={classes}>{body}</div>;
 }
