@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { planTransferAutoPairs, transferLegMemo, transferLegPayee, type AutoPairTx } from "./transfer-autopair";
+import {
+  pairOwnTransfers,
+  planTransferAutoPairs,
+  resetRescanThrottle,
+  shouldRescanTransfers,
+  TRANSFER_RESCAN_INTERVAL_MS,
+  transferLegMemo,
+  transferLegPayee,
+  type AutoPairTx,
+} from "./transfer-autopair";
 
 const names = new Map([
   ["bonea", "BONEA"],
@@ -117,5 +126,176 @@ describe("etykiety nogi transferu", () => {
     expect(transferLegMemo({ payee: "GRZEGORZ BĄCOL", memo: null })).toBe("GRZEGORZ BĄCOL");
     expect(transferLegMemo({ payee: "GRZEGORZ BĄCOL", memo: "Przelew własny" })).toBe("GRZEGORZ BĄCOL · Przelew własny");
     expect(transferLegMemo({ payee: "Transfer → X", memo: "" })).toBeNull();
+  });
+});
+
+describe("planTransferAutoPairs — mapa końcówek kart", () => {
+  const names = new Map([
+    ["mbank", "mBank eKonto"],
+    ["bonea", "BONEA"],
+    ["revolut", "Revult"],
+  ]);
+  const topUp = (id: string, amount: number, date: string, last4 = "7118") =>
+    row({ id, account_id: "revolut", amount, date, payee: `Apple Pay Top-Up by *${last4}` });
+
+  it("uczy się końcówki z pary top-up ↔ obciążenie i w tym samym biegu oznacza kolejny top-up tej karty", () => {
+    const paired = topUp("tu1", 150, "2026-12-01");
+    const charge = row({ id: "ch1", account_id: "mbank", amount: -150, date: "2026-12-03", payee: "REVOLUT**7118*" });
+    const lonely = topUp("tu2", 300, "2026-12-07");
+    const plan = planTransferAutoPairs([paired, charge, lonely], { accountNames: names });
+    expect(plan.pairs.map(([a, b]) => [a.id, b.id])).toEqual([["ch1", "tu1"]]);
+    expect(plan.learnedCards).toEqual([{ last4: "7118", accountId: "mbank" }]);
+    expect(plan.halves.map((half) => half.id)).toEqual(["tu2"]);
+  });
+
+  it("top-up z końcówką z mapy bez drugiej nogi staje się połówką transferu z konta karty", () => {
+    const lonely = topUp("tu", 300, "2026-12-07");
+    const plan = planTransferAutoPairs([lonely], { accountNames: names, cardAccounts: new Map([["7118", "mbank"]]) });
+    expect(plan.pairs).toHaveLength(0);
+    expect(plan.halves).toHaveLength(1);
+    const half = plan.halves[0]!;
+    expect(half.id).toBe("tu");
+    expect(half.row).toEqual({
+      transfer_account_id: "mbank",
+      category_id: null,
+      payee: "Transfer ← mBank eKonto",
+      memo: "Apple Pay Top-Up by *7118",
+    });
+    expect("transfer_id" in half.row).toBe(false);
+    expect(half.revert).toMatchObject({ transfer_account_id: null, payee: "Apple Pay Top-Up by *7118" });
+  });
+
+  it("połówkę top-upu dopina do obciążenia karty, które przyszło później, w oknie zasileń (nie tylko 3 dni)", () => {
+    const half = row({
+      id: "tu",
+      account_id: "revolut",
+      amount: 300,
+      date: "2026-12-07",
+      payee: "Transfer ← mBank eKonto",
+      memo: "Apple Pay Top-Up by *7118",
+      transfer_account_id: "mbank",
+    });
+    const charge = row({ id: "ch", account_id: "mbank", amount: -300, date: "2026-12-12", payee: "REVOLUT**7118*" });
+    // Zakup tego samego dnia o tej samej kwocie na eKoncie nie jest drugą nogą top-upu.
+    const shop = row({ id: "sh", account_id: "mbank", amount: -300, date: "2026-12-07", payee: "IKEA", category_id: "home" });
+    const plan = planTransferAutoPairs([half, charge, shop], { accountNames: names });
+    expect(plan.pairs.map(([a, b]) => [a.id, b.id])).toEqual([["ch", "tu"]]);
+    const [legOut, legIn] = plan.pairs[0]!;
+    expect(legOut.row.transfer_id).toBeTruthy();
+    expect(legOut.row.transfer_id).toBe(legIn.row.transfer_id);
+    expect(legOut.row).toMatchObject({ transfer_account_id: "revolut", payee: "Transfer → Revult", memo: "REVOLUT**7118*" });
+    expect(plan.halves).toHaveLength(0);
+    // Zwykły przelew-połówka nadal ma okno 3 dni.
+    const ibanHalf = row({ id: "h", account_id: "bonea", amount: -500, date: "2026-12-01", transfer_account_id: "mbank" });
+    const late = row({ id: "l", account_id: "mbank", amount: 500, date: "2026-12-06", payee: "BONEA GRZEGORZ B" });
+    expect(planTransferAutoPairs([ibanHalf, late], { accountNames: names }).pairs).toHaveLength(0);
+  });
+
+  it("nie zgaduje: końcówka spoza mapy, karta tego samego konta, ręczny wpis, konflikt dwóch kont", () => {
+    const unknown = topUp("tu1", 100, "2026-12-05", "9999");
+    const ownCard = topUp("tu2", 100, "2026-12-05");
+    const manual = { ...topUp("tu3", 100, "2026-12-05"), source: "manual" };
+    const shop = row({ id: "sh", account_id: "revolut", amount: 100, date: "2026-12-05", payee: "Zwrot ZABKA *7118" });
+    const plan = planTransferAutoPairs([unknown, ownCard, manual, shop], {
+      accountNames: names,
+      cardAccounts: new Map([["7118", "revolut"]]),
+    });
+    expect(plan.pairs).toHaveLength(0);
+    expect(plan.halves).toHaveLength(0);
+
+    // Ta sama końcówka nauczona dla dwóch kont w jednym biegu — ani połówki, ani wpisu do mapy.
+    const tuA = topUp("a", 150, "2026-12-01");
+    const chA = row({ id: "ca", account_id: "mbank", amount: -150, date: "2026-12-02", payee: "REVOLUT**7118*" });
+    const tuB = topUp("b", 250, "2026-12-01");
+    const chB = row({ id: "cb", account_id: "bonea", amount: -250, date: "2026-12-02", payee: "Revolut" });
+    const lonely = topUp("c", 300, "2026-12-07");
+    const conflict = planTransferAutoPairs([tuA, chA, tuB, chB, lonely], { accountNames: names });
+    expect(conflict.pairs).toHaveLength(2);
+    expect(conflict.learnedCards).toEqual([]);
+    expect(conflict.halves).toHaveLength(0);
+    // Nauka sprzeczna z mapą rodziny też nic nie oznacza.
+    const vsMap = planTransferAutoPairs([tuA, chA, lonely], { accountNames: names, cardAccounts: new Map([["7118", "bonea"]]) });
+    expect(vsMap.halves).toHaveLength(0);
+    expect(vsMap.learnedCards).toEqual([]);
+  });
+});
+
+describe("pairOwnTransfers — zapis połówek i nauka mapy", () => {
+  type Written = { table: string; id: string | null; row: Record<string, unknown> };
+
+  function fakeSupabase(transactions: AutoPairTx[], accounts: Array<Record<string, unknown>>) {
+    const writes: Written[] = [];
+    const supabase = {
+      from: (table: string) => ({
+        select: (columns?: string) => {
+          const chain = {
+            eq: () => chain,
+            order: () => chain,
+            limit: async () => ({ data: transactions, error: null }),
+            then: undefined as unknown,
+          };
+          // accounts: select(...).eq(...) kończy się bezpośrednio wynikiem
+          if (table === "accounts") {
+            return {
+              eq: async () => ({
+                data: columns?.includes("card_endings") ? accounts : accounts.map(({ id, name }) => ({ id, name })),
+                error: null,
+              }),
+            };
+          }
+          return chain;
+        },
+        update: (row: Record<string, unknown>) => ({
+          eq: (_col: string, id: string) => ({
+            eq: () => ({
+              // transactions: updateTransferRow kończy łańcuch select().single()
+              select: () => ({
+                single: async () => {
+                  writes.push({ table, id, row });
+                  return { data: { id }, error: null };
+                },
+              }),
+              // accounts: rememberCardEndings czeka na sam łańcuch
+              then: (resolve: (value: { error: null }) => void) => {
+                writes.push({ table, id, row });
+                resolve({ error: null });
+              },
+            }),
+          }),
+        }),
+      }),
+    };
+    return { supabase, writes };
+  }
+
+  it("oznacza top-upy z mapy, paruje pary i dopisuje nauczoną końcówkę przy koncie", async () => {
+    const names = [
+      { id: "mbank", name: "mBank eKonto", card_endings: null },
+      { id: "revolut", name: "Revult", card_endings: null },
+    ];
+    const tuOld = row({ id: "tu1", account_id: "revolut", amount: 150, date: "2026-11-20", payee: "Apple Pay Top-Up by *7118" });
+    const chOld = row({ id: "ch1", account_id: "mbank", amount: -150, date: "2026-11-22", payee: "REVOLUT**7118*" });
+    const tu5 = row({ id: "tu5", account_id: "revolut", amount: 100, date: "2026-12-05", payee: "Apple Pay Top-Up by *7118" });
+    const tu7 = row({ id: "tu7", account_id: "revolut", amount: 300, date: "2026-12-07", payee: "Apple Pay Top-Up by *7118" });
+    const { supabase, writes } = fakeSupabase([tu7, tu5, chOld, tuOld], names);
+    const result = await pairOwnTransfers(supabase as unknown as Parameters<typeof pairOwnTransfers>[0], "fam");
+    expect(result).toEqual({ paired: 3, cardTopUps: 2, errors: [] });
+    const byId = new Map(writes.map((w) => [`${w.table}:${w.id}`, w.row]));
+    expect(byId.get("transactions:tu5")).toMatchObject({ transfer_account_id: "mbank", payee: "Transfer ← mBank eKonto" });
+    expect(byId.get("transactions:tu7")).toMatchObject({ transfer_account_id: "mbank", memo: "Apple Pay Top-Up by *7118" });
+    expect(byId.get("transactions:tu1")?.transfer_id).toBeTruthy();
+    expect(byId.get("accounts:mbank")).toEqual({ card_endings: ["7118"] });
+  });
+});
+
+describe("shouldRescanTransfers", () => {
+  it("przepuszcza raz na okres per rodzina", () => {
+    resetRescanThrottle();
+    const t0 = 1_000_000;
+    expect(shouldRescanTransfers("fam", t0)).toBe(true);
+    expect(shouldRescanTransfers("fam", t0 + 60_000)).toBe(false);
+    expect(shouldRescanTransfers("other", t0 + 60_000)).toBe(true);
+    expect(shouldRescanTransfers("fam", t0 + TRANSFER_RESCAN_INTERVAL_MS)).toBe(true);
+    resetRescanThrottle();
   });
 });
