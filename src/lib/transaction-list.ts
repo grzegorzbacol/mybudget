@@ -119,6 +119,24 @@ export function uncategorizedQueueHref(year: number, month: number): string {
   return `/transactions?filter=uncategorized&year=${year}&month=${month}`;
 }
 
+export const CATEGORY_QUERY_PARAM = "category";
+
+/** Where a category row (dashboard, reports) leads: its month's transactions, or the uncategorized queue. */
+export function categoryTransactionsHref(categoryId: string | null | undefined, year: number, month: number): string {
+  if (!categoryId) return uncategorizedQueueHref(year, month);
+  return `/transactions?${CATEGORY_QUERY_PARAM}=${encodeURIComponent(categoryId)}&year=${year}&month=${month}`;
+}
+
+/** Main category or any split line — the same rows the yearly report adds up for that category. */
+export function matchesCategoryFilter(
+  tx: Pick<LedgerTx, "category_id"> & { category_splits?: LedgerTx["category_splits"] },
+  categoryId: string | null | undefined
+): boolean {
+  if (!categoryId) return true;
+  if (tx.category_id === categoryId) return true;
+  return (tx.category_splits ?? []).some((line) => line.category_id === categoryId && Number(line.amount) > 0);
+}
+
 export function readLedgerPeriod(
   searchParams: { get(name: string): string | null },
   fallbackYear: number,

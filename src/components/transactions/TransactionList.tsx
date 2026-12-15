@@ -12,6 +12,7 @@ import {
   Pencil,
   Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import { CategoryIcon } from "@/components/envelopes/CategoryIcon";
 import { StatCard } from "@/components/StatCard";
@@ -46,8 +47,10 @@ import { displayPayee } from "@/lib/display-payee";
 import { needsSubaccountTarget, SUBACCOUNT_TRANSFER_LABEL } from "@/lib/subaccount-detect";
 import {
   accountActivitySummary,
-  matchesActivityBucket,
+  CATEGORY_QUERY_PARAM,
   groupTransactionsByMonth,
+  matchesActivityBucket,
+  matchesCategoryFilter,
   matchesLedgerKind,
   transactionAmountClass,
   transactionRegisterHint,
@@ -105,6 +108,9 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const [detailId, setDetailId] = useState<string | null>(() => readTransactionQueryId(searchParams));
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState(searchParams.get("filter") ?? "all");
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(
+    () => categoryId ?? searchParams.get(CATEGORY_QUERY_PARAM)
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<ScheduledTransaction | null>(null);
@@ -191,6 +197,7 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (transactions ?? []).filter((t) => {
+      if (!matchesCategoryFilter(t, categoryFilter)) return false;
       if (!q) return true;
       const title = displayPayee(t.payee, t.memo);
       return (
@@ -202,7 +209,9 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
         transferDirectionLabel(t, accounts ?? []).toLowerCase().includes(q)
       );
     });
-  }, [transactions, query, accounts]);
+  }, [transactions, query, accounts, categoryFilter]);
+
+  const filteredCategory = categoryFilter ? (categories ?? []).find((c) => c.id === categoryFilter) : undefined;
 
   const visible = useMemo(
     () =>
@@ -337,6 +346,18 @@ export function TransactionList({ year, month, accountId, categoryId }: Transact
             <SelectItem value="uncategorized">Bez kategorii</SelectItem>
           </SelectContent>
         </Select>
+        {categoryFilter && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setCategoryFilter(null)}
+            title="Pokazano tylko tę kategorię · kliknij, żeby wrócić do wszystkich"
+            aria-label="Wyłącz filtr kategorii"
+          >
+            Kategoria: {filteredCategory ? `${filteredCategory.icon} ${filteredCategory.name}` : "…"}
+            <X className="ml-1 h-3.5 w-3.5" />
+          </Button>
+        )}
         {ruleUpdates.length > 0 && (
           <Button variant="outline" size="sm" onClick={handleApplyRules} disabled={applyRules.isPending}>
             Zastosuj reguły ({ruleUpdates.length})

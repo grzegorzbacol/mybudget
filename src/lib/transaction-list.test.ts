@@ -5,6 +5,8 @@ import {
   matchesActivityBucket,
   matchesLedgerKind,
   readAccountFilter,
+  categoryTransactionsHref,
+  matchesCategoryFilter,
   readLedgerPeriod,
   transactionAmountTone,
   transactionRegisterHint,
@@ -285,6 +287,30 @@ describe("opening balances in the register", () => {
     expect(uncategorizedQueueHref(2026, 8)).toBe("/transactions?filter=uncategorized&year=2026&month=8");
     const params = new URLSearchParams("filter=uncategorized&year=2026&month=8");
     expect(readLedgerPeriod(params, 2026, 9)).toEqual({ year: 2026, month: 8, allMonths: false });
+  });
+
+  it("links a dashboard category row to its month's transactions", () => {
+    expect(categoryTransactionsHref("cat-1", 2026, 12)).toBe("/transactions?category=cat-1&year=2026&month=12");
+    expect(categoryTransactionsHref(null, 2026, 12)).toBe(uncategorizedQueueHref(2026, 12));
+  });
+
+  it("matches a category by main envelope or by split line", () => {
+    const main = tx({ id: "a", account_id: "checking", amount: -10, category_id: "cat-1" });
+    const split = tx({
+      id: "b",
+      account_id: "checking",
+      amount: -30,
+      category_id: null,
+      category_splits: [
+        { category_id: "cat-1", amount: 10 },
+        { category_id: "cat-2", amount: 20 },
+      ],
+    });
+    const other = tx({ id: "c", account_id: "checking", amount: -5, category_id: "cat-2" });
+    expect(matchesCategoryFilter(main, "cat-1")).toBe(true);
+    expect(matchesCategoryFilter(split, "cat-1")).toBe(true);
+    expect(matchesCategoryFilter(other, "cat-1")).toBe(false);
+    expect(matchesCategoryFilter(other, null)).toBe(true);
   });
 
   it("does not count opening debt as account spending", () => {

@@ -28,6 +28,7 @@ import {
 import { useYearlyReport } from "@/hooks/use-reports";
 import { usePaymentsBoard } from "@/hooks/use-payments";
 import { formatCurrency, getCurrentYearMonth } from "@/lib/format";
+import { categoryTransactionsHref } from "@/lib/transaction-list";
 import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
@@ -302,6 +303,11 @@ export default function OverviewPage() {
                       const pct = percentOf(row.amount, monthExpense);
                       return (
                         <li key={row.id ?? row.name}>
+                          <Link
+                            href={categoryTransactionsHref(row.id, year, month)}
+                            className="-mx-2 block rounded-md px-2 py-1 transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+                            title="Pokaż transakcje z tej kategorii"
+                          >
                           <div className="flex items-center justify-between gap-2 text-sm">
                             <span className="flex min-w-0 items-center gap-2">
                               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: seriesColor(index) }} aria-hidden />
@@ -318,6 +324,7 @@ export default function OverviewPage() {
                             </div>
                             <span className="tnum w-10 text-right text-[11px] text-muted-foreground">{formatPercent(pct)}</span>
                           </div>
+                          </Link>
                         </li>
                       );
                     })}
