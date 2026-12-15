@@ -6,6 +6,8 @@ import { addMonths, isPlausibleBudgetYearMonth, monthRange } from "@/lib/money";
 import { isMissingRelationError, isSchemaLagError } from "@/lib/schema";
 import type { Account, BudgetCategory, LedgerTransaction } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 const TX_SELECT = "id, account_id, category_id, amount, date, payee, memo, transfer_account_id, transfer_id";
 
 /** Podsumowanie miesiąca: bieżący i poprzedni miesiąc w jednym zapytaniu, reszta liczona w buildMonthSummary. */
