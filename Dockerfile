@@ -4,6 +4,7 @@ FROM base AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY scripts/nosync-node-modules.mjs ./scripts/
 RUN npm ci
 
 FROM base AS builder

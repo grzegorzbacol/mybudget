@@ -49,6 +49,8 @@ UI po polsku. Deploy: Docker stosuje migracje 001–005.
 npm install
 ```
 
+Jeśli projekt leży w iCloud Drive (macOS), skrypt `postinstall` przenosi zależności do `node_modules.nosync` i zostawia dowiązanie `node_modules`. iCloud pomija katalogi `.nosync`, więc nie wysyła ~50 tys. plików do chmury ani nie usuwa ich treści z dysku (pliki „dataless” psuły vitest, eslint i `next build`). Poza iCloud i w Dockerze skrypt nic nie robi.
+
 ### 2. Supabase
 
 1. Utwórz projekt na [supabase.com](https://supabase.com) albo użyj self-hosted Supabase.

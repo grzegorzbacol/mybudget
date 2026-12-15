@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+# katalog zależności poza synchronizacją iCloud (node_modules to dowiązanie do niego)
+/node_modules.nosync
 /.pnp
 .pnp.js
 .yarn/install-state.gz
