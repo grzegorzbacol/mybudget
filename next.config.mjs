@@ -4,6 +4,9 @@ import withPWA from "next-pwa";
 const nextConfig = {
   output: "standalone",
   images: {
+    // Aplikacja nie używa next/image; wyłączony optymalizator zamyka publiczny endpoint /_next/image
+    // (podatności w Next 14.x, w tym RCE w Image Optimization API przy self-hostingu).
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
