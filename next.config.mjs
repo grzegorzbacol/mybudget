@@ -1,5 +1,3 @@
-import withPWA from "next-pwa";
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
@@ -13,9 +11,6 @@ const nextConfig = {
   },
 };
 
-export default withPWA({
-  dest: "public",
-  register: true,
-  skipWaiting: true,
-  disable: process.env.NODE_ENV === "development",
-})(nextConfig);
+// PWA: service worker jest budowany po `next build` przez `serwist build`
+// (konfiguracja w serwist.config.js, źródło w src/app/sw.ts, rejestracja w src/app/layout.tsx).
+export default nextConfig;
