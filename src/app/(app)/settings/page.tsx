@@ -17,6 +17,7 @@ import { RepairPayeesButton } from "@/components/transactions/RepairPayeesButton
 import { ImportDuplicatesButton } from "@/components/transactions/ImportDuplicatesButton";
 import { EnvelopesSettings } from "@/components/settings/EnvelopesSettings";
 import { BankIntegrationSettings } from "@/components/settings/BankIntegrationSettings";
+import { CardTopUpSettings } from "@/components/settings/CardTopUpSettings";
 import { DetectTransfersButton } from "@/components/transactions/DetectTransfersButton";
 import { LidlIntegrationSettings } from "@/components/settings/LidlIntegrationSettings";
 import { ResetDataSettings } from "@/components/settings/ResetDataSettings";
@@ -188,6 +189,8 @@ export default function SettingsPage() {
       <h2 className="eyebrow pt-2">Integracje</h2>
 
       <BankIntegrationSettings />
+
+      {isOwner && <CardTopUpSettings />}
 
       <LidlIntegrationSettings />
 

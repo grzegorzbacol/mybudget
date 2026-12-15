@@ -33,7 +33,7 @@ import { accountFlowsFromTransactions, accountsAsOfMonth } from "@/lib/account-b
 import { checkBudgetMonthAccounts, isOnBudget } from "@/lib/budget";
 import { accountsWithCreditTruth, CREDIT_OVERPAY_MESSAGE, creditLedgerWouldGoPositive } from "@/lib/credit-cards";
 import { OPENING_MEMO, OPENING_PAYEE } from "@/lib/opening-balance";
-import { cardEndingsOf, parseCardEndingsInput } from "@/lib/card-endings";
+import { cardEndingsOf, formatCardTopUpCount, parseCardEndingsInput } from "@/lib/card-endings";
 import { ACCOUNT_TYPE_META, computeNetWorth, displayBalance, isLiabilityType } from "@/lib/wealth";
 import { isQaLeftoverAccountName } from "@/lib/account-delete-policy";
 import type { Account, Transaction } from "@/lib/types";
@@ -43,15 +43,6 @@ import { TransactionList } from "@/components/transactions/TransactionList";
 import { AccountsBudgetCheckBanner } from "@/components/budget/AccountsBudgetCheck";
 import { useBudget } from "@/hooks/use-budget";
 import Link from "next/link";
-
-/** „1 zasilenie kartą”, „3 zasilenia kartą”, „5 zasileń kartą”. */
-function formatCardTopUpCount(n: number): string {
-  const abs = Math.abs(n) % 100;
-  const last = abs % 10;
-  if (n === 1) return "1 zasilenie kartą";
-  if (last >= 2 && last <= 4 && (abs < 12 || abs > 14)) return `${n} zasilenia kartą`;
-  return `${n} zasileń kartą`;
-}
 
 export default function AccountsPage() {
   const { data: familyData } = useFamily();
