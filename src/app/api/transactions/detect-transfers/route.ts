@@ -35,11 +35,12 @@ async function loadScanRows(ctx: Ctx) {
       .order("date", { ascending: false })
       .limit(SCAN_LIMIT);
 
+  // memo: po stronie karty operator („REVOLUT**…”) bywa tylko w opisie, nie w odbiorcy.
   let res = await load(
-    "id, account_id, date, amount, payee, source, category_id, transfer_id, transfer_account_id"
+    "id, account_id, date, amount, payee, memo, source, category_id, transfer_id, transfer_account_id"
   );
   if (res.error && isSchemaLagError(res.error.message)) {
-    res = await load("id, account_id, date, amount, payee, source, category_id");
+    res = await load("id, account_id, date, amount, payee, memo, source, category_id");
   }
   return res;
 }
@@ -69,6 +70,7 @@ export async function GET() {
       out: pair.out,
       in: pair.in,
       day_diff: pair.dayDiff,
+      kind: pair.kind,
       from_account: accountNames.get(pair.out.account_id) ?? null,
       to_account: accountNames.get(pair.in.account_id) ?? null,
     })),
