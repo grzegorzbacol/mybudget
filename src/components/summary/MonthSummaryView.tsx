@@ -19,6 +19,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/StatCard";
+import { ExpenseSplit } from "@/components/summary/ExpenseSplit";
 import { BalanceBreakdownDialog } from "@/components/summary/BalanceBreakdownDialog";
 import { Explainer } from "@/components/Explainer";
 import { ChartCard, DonutChart, RealizationBar, formatPercent, percentOf, seriesColor } from "@/components/charts";
@@ -109,16 +110,7 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
           }
           help="Faktyczne wydatki z kont w budżecie, razem z wpłatami do kopert oszczędnościowych. Zakupy kartą liczą się w dniu zakupu, spłata karty to transfer. Kliknij kartę, żeby zobaczyć transakcje, które składają się na tę kwotę."
         >
-          <dl className="mt-2 space-y-1 border-t pt-2 text-sm">
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>🏦 Z konta w banku</dt>
-              <dd className="tnum shrink-0 text-base font-bold">{formatCurrency(totals.expenseBank)}</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>💵 Gotówką</dt>
-              <dd className="tnum shrink-0 text-base font-bold">{formatCurrency(totals.expenseCash)}</dd>
-            </div>
-          </dl>
+          <ExpenseSplit bank={totals.expenseBank} cash={totals.expenseCash} />
         </StatCard>
         <StatCard
           label="Saldo miesiąca"

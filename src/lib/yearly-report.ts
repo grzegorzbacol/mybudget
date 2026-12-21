@@ -4,6 +4,7 @@ import {
   isIncomeToReadyToAssign,
   isOnBudgetCashTx,
 } from "@/lib/budget";
+import { isCashAccount } from "@/lib/cash-split";
 import { money, parseYearMonthFromDate } from "@/lib/money";
 import type { Account, BudgetCategory, LedgerTransaction } from "@/lib/types";
 
@@ -38,6 +39,10 @@ export interface YearlyReport {
   totals: {
     income: number;
     expense: number;
+    /** Wydatki z kont gotówkowych; razem z expenseBank dają expense. */
+    expenseCash: number;
+    /** Wydatki z pozostałych kont: karta, BLIK, przelew. */
+    expenseBank: number;
     net: number;
     allocated: number;
     /** (przychody − wydatki) / przychody, w procentach; 0 gdy brak przychodów. */
@@ -110,6 +115,9 @@ export function buildYearlyReport(input: YearlyReportInput): YearlyReport {
   const monthCategory = new Map<number, Map<string, YearlyNamedAmount>>();
   const spendingDays = new Map<number, Set<number>>();
 
+  const cashAccountIds = new Set(accounts.filter(isCashAccount).map((account) => account.id));
+  let expenseCash = 0;
+
   for (const tx of ledger) {
     const ym = parseYearMonthFromDate(tx.date);
     if (!ym) continue;
@@ -130,6 +138,7 @@ export function buildYearlyReport(input: YearlyReportInput): YearlyReport {
     const spent = contributionToSpending(tx, accounts, categories);
     if (spent === 0) continue;
     row.expense = money(row.expense + spent);
+    if (cashAccountIds.has(tx.account_id ?? "")) expenseCash = money(expenseCash + spent);
     row.count += 1;
     const category = tx.category_id ? categoryById.get(tx.category_id) : undefined;
     const key = category?.id ?? "__uncategorized__";
@@ -185,6 +194,8 @@ export function buildYearlyReport(input: YearlyReportInput): YearlyReport {
     totals: {
       income,
       expense,
+      expenseCash,
+      expenseBank: money(expense - expenseCash),
       net: money(income - expense),
       allocated,
       savingsRate: income > 0 ? money(((income - expense) / income) * 100) : 0,

@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/StatCard";
+import { ExpenseSplit } from "@/components/summary/ExpenseSplit";
 import { Explainer } from "@/components/Explainer";
 import { MiniCalendar, type CalendarDayMark } from "@/components/MiniCalendar";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
@@ -145,7 +146,9 @@ export default function OverviewPage() {
               tone="negative"
               icon={ArrowDownRight}
               help="Suma wydatków z kont w budżecie, łącznie z kopertami oszczędnościowymi. Zakupy kartą kredytową liczą się w dniu zakupu, a spłata karty już nie."
-            />
+            >
+              <ExpenseSplit bank={report.totals.expenseBank} cash={report.totals.expenseCash} />
+            </StatCard>
             <StatCard
               label="Saldo roczne"
               value={formatCurrency(report.totals.net)}

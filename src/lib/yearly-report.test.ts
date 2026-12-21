@@ -43,6 +43,7 @@ describe("buildYearlyReport", () => {
     expect(report.months[1]).toMatchObject({ month: 2, income: 0, expense: 300, net: -300 });
     expect(report.totals.income).toBe(7000);
     expect(report.totals.expense).toBe(4000);
+    expect(report.totals).toMatchObject({ expenseBank: 4000, expenseCash: 0 });
     expect(report.totals.net).toBe(3000);
     expect(report.totals.activeMonths).toBe(2);
     expect(report.totals.avgMonthlyExpense).toBe(2000);
@@ -93,5 +94,18 @@ describe("buildYearlyReport", () => {
       ["Zakupy", 60],
       ["Czynsz", 40],
     ]);
+  });
+
+  it("splits yearly expenses into cash and bank accounts", () => {
+    const report = buildYearlyReport({
+      year: 2026,
+      categories,
+      accounts: [...accounts, { ...accounts[0], id: "cash", name: "Gotówka", type: "cash" }],
+      transactions: [
+        tx({ amount: -100, category_id: "food", date: "2026-01-12" }),
+        tx({ amount: -40.5, account_id: "cash", category_id: "food", date: "2026-02-01" }),
+      ],
+    });
+    expect(report.totals).toMatchObject({ expense: 140.5, expenseBank: 100, expenseCash: 40.5 });
   });
 });
