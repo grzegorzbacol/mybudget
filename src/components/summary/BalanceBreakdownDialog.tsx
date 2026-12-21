@@ -67,16 +67,26 @@ export function BalanceBreakdownDialog({ open, onOpenChange, monthNet }: Balance
           <div className="space-y-4">
             <Section title="💵 Gotówka" total={split.cashTotal} accounts={split.cash} />
             <Section title="🏦 Na kontach" total={split.bankTotal} accounts={split.bank} />
-            <div className="flex items-baseline justify-between gap-3 rounded-lg bg-muted px-3 py-2">
-              <p className="text-sm font-semibold">Razem</p>
-              <p className={cn("text-xl font-bold", split.total < -0.004 && "text-destructive")}>
-                {formatCurrency(split.total)}
-              </p>
-            </div>
             {split.debts.length > 0 && (
               <Section title="Karty i długi (poza sumą)" total={split.debtTotal} accounts={split.debts} />
             )}
             {split.tracked.length > 0 && <Section title="Śledzone (poza sumą)" accounts={split.tracked} />}
+            <dl className="space-y-1 rounded-lg bg-muted px-3 py-2 text-sm">
+              <div className="flex items-baseline justify-between gap-3">
+                <dt>Łącznie na kontach bankowych</dt>
+                <dd className="shrink-0 font-semibold tabular-nums">{formatCurrency(split.bankTotal)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt>Gotówka</dt>
+                <dd className="shrink-0 font-semibold tabular-nums">{formatCurrency(split.cashTotal)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3 border-t pt-1">
+                <dt className="font-semibold">Razem</dt>
+                <dd className={cn("shrink-0 text-xl font-bold", split.total < -0.004 && "text-destructive")}>
+                  {formatCurrency(split.total)}
+                </dd>
+              </div>
+            </dl>
             <Button variant="outline" className="w-full" asChild>
               <Link href="/accounts">Przejdź do kont</Link>
             </Button>

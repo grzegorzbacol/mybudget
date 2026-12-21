@@ -20,4 +20,10 @@ describe("splitCashAndBank", () => {
     expect(split.debtTotal).toBe(-300);
     expect(split.tracked.map((a) => a.id)).toEqual(["ike"]);
   });
+
+  it("counts an account named Gotówka as cash even when its type is checking", () => {
+    const split = splitCashAndBank([account("Gotówka", "checking", 80), account("mBank", "checking", 20)]);
+    expect(split.cashTotal).toBe(80);
+    expect(split.bankTotal).toBe(20);
+  });
 });
