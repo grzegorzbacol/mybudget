@@ -128,6 +128,43 @@ describe("flagUnconfirmedLidlReceipts", () => {
     expect(filterValue(writes[0], "eq", "family_id")).toBe("fam-1");
   });
 
+  it("przenosi paragon bez pokrycia w banku na konto gotówkowe", async () => {
+    const { client, writes } = respondWith({
+      accounts: () => ({
+        data: [
+          { id: "acc-lidl", name: "Revolut", type: "checking" },
+          { id: "acc-named", name: "Gotówka w domu", type: "checking" },
+          { id: "acc-cash", name: "Portfel", type: "cash" },
+        ],
+        error: null,
+      }),
+    });
+    const outcome = await flagUnconfirmedLidlReceipts({
+      supabase: client,
+      familyId: "fam-1",
+      mappedAccountIds: ["acc-lidl"],
+      dateFrom: "2026-11-25",
+      now,
+    });
+    expect(outcome).toEqual({ flagged: 1, errors: [] });
+    expect(writes[0].payload).toEqual({ account_id: "acc-cash", payment_unconfirmed: false });
+    expect(filterValue(writes[0], "in", "id")).toEqual(["tx-old"]);
+  });
+
+  it("rozpoznaje konto gotówkowe po nazwie", async () => {
+    const { client, writes } = respondWith({
+      accounts: () => ({ data: [{ id: "acc-named", name: "Gotówka", type: "checking" }], error: null }),
+    });
+    await flagUnconfirmedLidlReceipts({
+      supabase: client,
+      familyId: "fam-1",
+      mappedAccountIds: ["acc-lidl"],
+      dateFrom: "2026-11-25",
+      now,
+    });
+    expect(writes[0].payload).toEqual({ account_id: "acc-named", payment_unconfirmed: false });
+  });
+
   it("nic nie robi, gdy konto paragonów nie jest zmapowane na bank", async () => {
     const { client, writes } = respondWith();
     const outcome = await flagUnconfirmedLidlReceipts({

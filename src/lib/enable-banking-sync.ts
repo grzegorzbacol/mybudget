@@ -13,6 +13,8 @@ import {
 } from "./enable-banking";
 import { buildPayeeCategoryRules, suggestCategoryForPayee } from "./categorize";
 import { money } from "./money";
+import { isCashAccount } from "./cash-split";
+import type { Account } from "./types";
 import {
   buildCrossAccountMatcher,
   DUPLICATE_DATE_SLACK_DAYS,
@@ -393,7 +395,9 @@ async function loadPayeeRules(supabase: BankSyncClient, familyId: string) {
 export const CASH_CONFIRM_DAYS = 4;
 
 /**
- * Oznacza paragony Lidl bez pokrycia w banku jako prawdopodobną gotówkę
+ * Paragony Lidl bez pokrycia w banku to prawdopodobnie gotówka: przechodzą na
+ * konto gotówkowe (jeśli bank zaksięguje płatność później, sync przeniesie
+ * paragon na obciążone konto). Bez konta gotówkowego tylko je oznaczamy
  * (payment_unconfirmed = true → czerwone podświetlenie w rejestrze).
  * Sprawdzane są tylko paragony na domyślnym koncie integracji (ręcznie
  * przeniesionych nie ruszamy), starsze niż CASH_CONFIRM_DAYS (bank księguje
@@ -463,9 +467,19 @@ export async function flagUnconfirmedLidlReceipts(options: {
   const unconfirmed = receiptIds.filter((id) => !confirmed.has(id));
   if (unconfirmed.length === 0) return none;
 
+  const { data: accountRows } = await supabase
+    .from("accounts")
+    .select("id, name, type")
+    .eq("family_id", familyId);
+  const cashAccounts = (Array.isArray(accountRows) ? accountRows : [])
+    .map((row) => row as { id: string; name: string; type: Account["type"] })
+    .filter((account) => account.id !== lidlAccountId && isCashAccount(account));
+  // Typ „cash” ma pierwszeństwo przed kontem tylko tak nazwanym.
+  const cash = cashAccounts.find((account) => account.type === "cash") ?? cashAccounts[0];
+
   const write = await supabase
     .from("transactions")
-    .update({ payment_unconfirmed: true })
+    .update(cash ? { account_id: cash.id, payment_unconfirmed: false } : { payment_unconfirmed: true })
     .eq("family_id", familyId)
     .in("id", unconfirmed);
   if (write.error) {

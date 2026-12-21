@@ -79,7 +79,7 @@ export async function POST(request: Request) {
       summary: `Synchronizacja banku (Enable Banking): zaimportowano ${result.imported} transakcji${
         result.duplicates ? `, pominięto ${result.duplicates} duplikatów paragonów` : ""
       }${result.reassigned ? `, przeniesiono ${result.reassigned} paragonów na konto płatności` : ""}${
-        result.flaggedCash ? `, oznaczono ${result.flaggedCash} paragonów jako prawdopodobną gotówkę` : ""
+        result.flaggedCash ? `, ${result.flaggedCash} paragonów bez płatności w banku uznano za gotówkę` : ""
       }${pendingSummary(result)}${result.errors?.length ? `, błędów: ${result.errors.length}` : ""}`,
       details: {
         imported: result.imported,

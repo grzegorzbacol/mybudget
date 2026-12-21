@@ -18,7 +18,7 @@ export type CashSplit = {
 const sum = (rows: Account[]) => money(rows.reduce((acc, row) => acc + (Number(row.balance) || 0), 0));
 
 /** Gotówka to typ „cash” albo konto tak nazwane (bywa założone jako bankowe). */
-const isCash = (account: Account) => account.type === "cash" || foldText(account.name ?? "").startsWith("gotowka");
+export const isCashAccount = (account: Pick<Account, "name" | "type">) => account.type === "cash" || foldText(account.name ?? "").startsWith("gotowka");
 
 /** Gdzie leżą pieniądze: gotówka, konta w budżecie, karty/długi i konta śledzone osobno. */
 export function splitCashAndBank(accounts: Account[]): CashSplit {
@@ -29,7 +29,7 @@ export function splitCashAndBank(accounts: Account[]): CashSplit {
   for (const account of accounts) {
     if (isLiabilityAccountType(account.type)) debts.push(account);
     else if (!isOnBudget(account)) tracked.push(account);
-    else if (isCash(account)) cash.push(account);
+    else if (isCashAccount(account)) cash.push(account);
     else bank.push(account);
   }
   const cashTotal = sum(cash);
