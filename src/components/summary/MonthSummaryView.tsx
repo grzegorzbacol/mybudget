@@ -109,9 +109,16 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
           }
           help="Faktyczne wydatki z kont w budżecie, razem z wpłatami do kopert oszczędnościowych. Zakupy kartą liczą się w dniu zakupu, spłata karty to transfer. Kliknij kartę, żeby zobaczyć transakcje, które składają się na tę kwotę."
         >
-          <p className="tnum text-xs text-muted-foreground">
-            Z kont {formatCurrency(totals.expenseBank)} · gotówką {formatCurrency(totals.expenseCash)}
-          </p>
+          <dl className="mt-2 space-y-1 border-t pt-2 text-sm">
+            <div className="flex items-baseline justify-between gap-2">
+              <dt>🏦 Z konta w banku</dt>
+              <dd className="tnum shrink-0 text-base font-bold">{formatCurrency(totals.expenseBank)}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <dt>💵 Gotówką</dt>
+              <dd className="tnum shrink-0 text-base font-bold">{formatCurrency(totals.expenseCash)}</dd>
+            </div>
+          </dl>
         </StatCard>
         <StatCard
           label="Saldo miesiąca"
