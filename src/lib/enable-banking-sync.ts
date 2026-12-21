@@ -21,6 +21,7 @@ import {
 } from "./duplicate-scan";
 import { isGenericBankPayee } from "./display-payee";
 import { insertRowWithSchemaRepair, updateRowWithSchemaRepair } from "./schema-write";
+import { isAwaitingDebit } from "./transfer-scan";
 import { loadAccountNames, pairOwnTransfers, transferLegMemo, transferLegPayee } from "./transfer-autopair";
 import { routeVatTransfers } from "./subaccount-transfers";
 import { LIDL_PROVIDER } from "./lidl-plus";
@@ -655,7 +656,8 @@ async function loadFileImports(
     )
   );
   return rows
-    .filter((row) => !linked.has(row.id))
+    // Dopisana wypłata na zasilenie to nie wiersz z pliku — zastępuje ją parowanie przelewów.
+    .filter((row) => !linked.has(row.id) && !isAwaitingDebit({ memo: typeof row.memo === "string" ? row.memo : null }))
     .map((row) => ({
       externalId: "",
       id: row.id,

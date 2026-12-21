@@ -3,6 +3,7 @@ import { logActivity } from "@/lib/activity-log";
 import { getAuthContext } from "@/lib/api-helpers";
 import { invalidateFamilyBudgetCache } from "@/lib/budget-read";
 import { pairOwnTransfers } from "@/lib/transfer-autopair";
+import { isAwaitingDebit } from "@/lib/transfer-scan";
 import { routeVatTransfers } from "@/lib/subaccount-transfers";
 import { parseBankFile } from "@/lib/ofx-import";
 import { planImportedPayeeUpdates } from "@/lib/csv-import";
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
 
   const existingRes = await ctx.supabase
     .from("transactions")
-    .select("id, date, amount, payee")
+    .select("id, date, amount, payee, memo")
     .eq("family_id", ctx.family.id)
     .eq("account_id", parsed.data.account_id)
     .eq("source", "import");
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: existingRes.error.message }, { status: 500 });
   }
 
-  const plan = planImportedPayeeUpdates(tagged, (existingRes.data ?? []).map((tx) => ({
+  const plan = planImportedPayeeUpdates(tagged, (existingRes.data ?? []).filter((tx) => !isAwaitingDebit(tx)).map((tx) => ({
     id: tx.id,
     date: String(tx.date),
     amount: Number(tx.amount),

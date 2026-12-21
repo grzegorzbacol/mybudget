@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { isTransferTx } from "./budget";
 import { daysBetween } from "./bank-screenshot-match";
 import {
@@ -13,10 +13,12 @@ import { money } from "./money";
 import { isSchemaLagError } from "./schema";
 import { isBalanceAdjustmentTx, isOpeningBalanceTx } from "./opening-balance";
 import {
+  AWAITING_DEBIT_MEMO,
   cardTopUpLast4,
   findTransferPairs,
   isCardTopUpCharge,
   isCardTopUpInflow,
+  isAwaitingDebit,
   isCardTopUpPair,
   TRANSFER_CARD_TOPUP_SLACK_DAYS,
   TRANSFER_DATE_SLACK_DAYS,
@@ -46,7 +48,10 @@ import { updateTransferRow } from "./transfer-write";
  *     przychodem z oznaczeniem w liście (`needsCardTopUpSource`). Gdy
  *     obciążenie przyjdzie, krok 1 dopina je po koncie (a gdy zgadliśmy źle,
  *     po obciążeniu karty na innym koncie — i poprawia konto). Mapa uczy się
- *     sama z każdej pary top-up ↔ obciążenie.
+ *     sama z każdej pary top-up ↔ obciążenie,
+ *  4. pieniądze z zasilenia schodzą z konta karty od razu: aplikacja dopisuje
+ *     wypłatę (notatka `AWAITING_DEBIT_MEMO`), a gdy bank pokaże prawdziwe
+ *     obciążenie, ono wchodzi do pary i dopisany wiersz znika.
  */
 
 /** Wiersz z wyciągu (Enable Banking, CSV/OFX, zrzut ekranu) — nie ręczny i nie z paragonu. */
@@ -63,11 +68,18 @@ export type AutoPairUpdate = {
   revert: Record<string, unknown>;
 };
 
+/** Wypłata do dopisania na koncie karty: nowy wiersz i identyfikator transferu z wpływem. */
+export type PendingDebit = { transferId: string; row: Record<string, unknown> & { id: string } };
+
+/** Bank pokazał prawdziwe obciążenie: ono wchodzi do pary, dopisana wypłata znika. */
+export type ConfirmedDebit = { removeId: string; debit: AutoPairUpdate; inflow: AutoPairUpdate };
+
 export type AutoPairPlan = {
+  confirmed: ConfirmedDebit[];
   /** Kolejno: nogi tej samej pary obok siebie (najpierw wychodząca). */
   pairs: Array<[AutoPairUpdate, AutoPairUpdate]>;
   /** Zasilenia kartą z mapy bez drugiej nogi: połówka transferu (transfer_account_id, bez transfer_id). */
-  halves: AutoPairUpdate[];
+  halves: Array<AutoPairUpdate & { pendingDebit?: PendingDebit }>;
   /** Nauczone z par „zasilenie kartą”: końcówka karty → konto, które kartę obciążono. */
   learnedCards: LearnedCard[];
 };
@@ -84,6 +96,12 @@ export function transferLegMemo(tx: Pick<AutoPairTx, "payee" | "memo">): string 
   if (!payee || /^transfer\s*(→|←|->|<-)/i.test(payee)) return memo || null;
   if (!memo) return payee;
   return memo.includes(payee) ? memo : `${payee} · ${memo}`;
+}
+
+/** UUID wyliczony z tekstu — dwa równoległe przebiegi nie dopiszą tej samej wypłaty dwa razy. */
+function stableUuid(seed: string): string {
+  const h = createHash("sha256").update(seed).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 function isTechnicalRow(tx: AutoPairTx): boolean {
@@ -143,7 +161,8 @@ export function planTransferAutoPairs(rows: AutoPairTx[], options: AutoPairOptio
   const slackDays = options.slackDays ?? TRANSFER_DATE_SLACK_DAYS;
   const cardTopUpSlackDays = Math.max(slackDays, options.cardTopUpSlackDays ?? TRANSFER_CARD_TOPUP_SLACK_DAYS);
   const pairs: AutoPairPlan["pairs"] = [];
-  const halfLegs: AutoPairUpdate[] = [];
+  const halfLegs: AutoPairPlan["halves"] = [];
+  const confirmed: ConfirmedDebit[] = [];
   const learned: LearnedCard[] = [];
   const used = new Set<string>();
   /** Ile razy konto było źródłem zasilenia kartą (pary i połówki, dotychczasowe i z tego biegu). */
@@ -177,6 +196,36 @@ export function planTransferAutoPairs(rows: AutoPairTx[], options: AutoPairOptio
     if (!tx.transfer_id && tx.transfer_account_id && tx.amount > 0 && isCardTopUpInflow(tx)) {
       topUpSources.set(tx.transfer_account_id, (topUpSources.get(tx.transfer_account_id) ?? 0) + 1);
     }
+  }
+
+  // 0. Dopisane wypłaty, dla których bank pokazał już prawdziwe obciążenie.
+  for (const placeholder of rows.filter((tx) => tx.amount < 0 && tx.transfer_id && isAwaitingDebit(tx))) {
+    const inflow = rows.find((tx) => tx.id !== placeholder.id && tx.transfer_id === placeholder.transfer_id);
+    if (!inflow || used.has(inflow.id)) continue;
+    let best: { tx: AutoPairTx; score: number } | null = null;
+    for (const candidate of rows) {
+      if (used.has(candidate.id) || candidate.account_id === inflow.account_id) continue;
+      if (isAwaitingDebit(candidate) || isTechnicalRow(candidate) || !isImportedSource(candidate.source)) continue;
+      if (money(candidate.amount) !== money(placeholder.amount) || !isCardTopUpCharge(candidate)) continue;
+      if (isTransferTx(candidate) && !(isHalfLeg(candidate) && candidate.transfer_account_id === inflow.account_id)) {
+        continue;
+      }
+      const dayDiff = daysBetween(inflow.date, candidate.date);
+      if (dayDiff === null || dayDiff > cardTopUpSlackDays) continue;
+      // To samo konto wygrywa z bliższą datą na innym.
+      const score = dayDiff + (candidate.account_id === placeholder.account_id ? 0 : 1000);
+      if (!best || score < best.score) best = { tx: candidate, score };
+    }
+    if (!best) continue;
+    used.add(inflow.id);
+    used.add(best.tx.id);
+    confirmed.push({
+      removeId: placeholder.id,
+      debit: legUpdate(best.tx, placeholder.transfer_id!, inflow.account_id, accountNames),
+      inflow: legUpdate(inflow, placeholder.transfer_id!, best.tx.account_id, accountNames),
+    });
+    const card = learnedCardFromPair(best.tx, inflow);
+    if (card) learned.push(card);
   }
 
   // 1. Nogi z IBAN-em (lub ręcznie wskazanym kontem docelowym) bez drugiej nogi.
@@ -276,7 +325,9 @@ export function planTransferAutoPairs(rows: AutoPairTx[], options: AutoPairOptio
   //    z konta ustalonego mapą kart, domyślnym kontem albo heurystyką. Tylko
   //    wiersze z wyciągów — ręczny „top-up” niczego nie dowodzi.
   const importedAccounts = new Set<string>();
-  for (const tx of rows) if (isImportedSource(tx.source)) importedAccounts.add(tx.account_id);
+  for (const tx of rows) {
+    if (isImportedSource(tx.source) && !isAwaitingDebit(tx)) importedAccounts.add(tx.account_id);
+  }
   const resolveTopUpSource = (tx: AutoPairTx): string | null => {
     const last4 = cardTopUpLast4(tx);
     const mapped = last4 ? cards.get(last4) : undefined;
@@ -293,7 +344,44 @@ export function planTransferAutoPairs(rows: AutoPairTx[], options: AutoPairOptio
     halfLegs.push(halfLegUpdate(tx, source, accountNames));
   }
 
-  return { pairs, halves: halfLegs, learnedCards };
+  // 4. Wypłata z konta karty od razu, także dla starszych połówek. Tylko gdy wyciąg
+  //    tego konta sięga daty zasilenia (stara historia nie rusza salda), a saldo
+  //    nie zostało potem ustawione ręcznie (otwarcie, uzgodnienie).
+  const pendingDebitFor = (inflow: AutoPairTx, sourceId: string): PendingDebit | undefined => {
+    let covered = false;
+    for (const tx of rows) {
+      if (tx.account_id !== sourceId) continue;
+      if ((isOpeningBalanceTx(tx) || isBalanceAdjustmentTx(tx)) && tx.date >= inflow.date) return undefined;
+      if (isImportedSource(tx.source) && !isAwaitingDebit(tx) && tx.date <= inflow.date) covered = true;
+    }
+    if (!covered) return undefined;
+    return {
+      transferId: stableUuid(`topup-transfer:${inflow.id}`),
+      row: {
+        id: stableUuid(`topup-debit:${inflow.id}`),
+        account_id: sourceId,
+        date: inflow.date,
+        amount: money(-inflow.amount),
+        payee: transferLegPayee(-inflow.amount, accountNames.get(inflow.account_id)),
+        memo: AWAITING_DEBIT_MEMO,
+        source: "import",
+        cleared: false,
+        category_id: null,
+        transfer_account_id: inflow.account_id,
+      },
+    };
+  };
+  const byId = new Map(rows.map((tx) => [tx.id, tx]));
+  for (const half of halfLegs) {
+    half.pendingDebit = pendingDebitFor(byId.get(half.id)!, half.row.transfer_account_id as string);
+  }
+  for (const tx of halves) {
+    if (used.has(tx.id) || tx.transfer_id || !isImportedSource(tx.source) || !isCardTopUpInflow(tx)) continue;
+    const pendingDebit = pendingDebitFor(tx, tx.transfer_account_id!);
+    if (pendingDebit) halfLegs.push({ ...halfLegUpdate(tx, tx.transfer_account_id!, accountNames), pendingDebit });
+  }
+
+  return { confirmed, pairs, halves: halfLegs, learnedCards };
 }
 
 /**
@@ -362,6 +450,24 @@ export async function applyTransferAutoPairs(
       { id, familyId }
     );
 
+  const remove = async (id: string) =>
+    (await supabase.from("transactions").delete().eq("id", id).eq("family_id", familyId)) as unknown as {
+      error: { message: string } | null;
+    };
+
+  for (const { removeId, debit, inflow } of plan.confirmed ?? []) {
+    const first = await write(debit.id, debit.row);
+    const second = first.data ? await write(inflow.id, inflow.row) : first;
+    const removed = second.data ? await remove(removeId) : null;
+    if (!removed || removed.error) {
+      if (first.data) await write(debit.id, debit.revert);
+      if (first.data && second.data) await write(inflow.id, inflow.revert);
+      errors.push(`Potwierdzenie zasilenia ${inflow.id.slice(0, 8)}…: ${removed?.error?.message ?? second.error ?? "błąd zapisu"}`);
+      continue;
+    }
+    paired += 1;
+  }
+
   for (const [out, inn] of plan.pairs) {
     const first = await write(out.id, out.row);
     if (!first.data) {
@@ -377,8 +483,24 @@ export async function applyTransferAutoPairs(
     paired += 1;
   }
   for (const half of plan.halves ?? []) {
-    const saved = await write(half.id, half.row);
+    const debit = half.pendingDebit;
+    if (debit) {
+      const inserted = (await supabase
+        .from("transactions")
+        .insert({ ...debit.row, family_id: familyId, transfer_id: debit.transferId })) as unknown as {
+        error: { message: string } | null;
+      };
+      if (inserted.error) {
+        // Ten sam identyfikator = równoległy przebieg już to zrobił.
+        if (!/duplicate key/i.test(inserted.error.message)) {
+          errors.push(`Wypłata na zasilenie ${half.id.slice(0, 8)}…: ${inserted.error.message}`);
+        }
+        continue;
+      }
+    }
+    const saved = await write(half.id, debit ? { ...half.row, transfer_id: debit.transferId } : half.row);
     if (!saved.data) {
+      if (debit) await remove(debit.row.id);
       errors.push(`Zasilenie kartą ${half.id.slice(0, 8)}…: ${saved.error ?? "błąd zapisu"}`);
       continue;
     }
@@ -475,7 +597,7 @@ export async function pairOwnTransfers(
     cardTopUpSlackDays: options.cardTopUpSlackDays ?? TRANSFER_CARD_TOPUP_SLACK_DAYS,
   });
   const result =
-    plan.pairs.length === 0 && plan.halves.length === 0
+    plan.confirmed.length === 0 && plan.pairs.length === 0 && plan.halves.length === 0
       ? { paired: 0, cardTopUps: 0, errors: [] as string[] }
       : await applyTransferAutoPairs(supabase, familyId, plan);
   if (familyCards && plan.learnedCards.length > 0) {

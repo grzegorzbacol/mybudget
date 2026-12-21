@@ -1,3 +1,4 @@
+import { BALANCE_ADJUSTMENT_PAYEE } from "./opening-balance";
 import { describe, expect, it } from "vitest";
 import { needsCardTopUpSource } from "./transfer-scan";
 import {
@@ -339,6 +340,18 @@ describe("pairOwnTransfers — zapis połówek i nauka mapy", () => {
           }
           return chain;
         },
+        insert: async (row: Record<string, unknown>) => {
+          writes.push({ table: `${table}+`, id: String(row.id), row });
+          return { error: null };
+        },
+        delete: () => ({
+          eq: (_col: string, id: string) => ({
+            eq: async () => {
+              writes.push({ table: `${table}-`, id, row: {} });
+              return { error: null };
+            },
+          }),
+        }),
         update: (row: Record<string, unknown>) => ({
           eq: (_col: string, id: string) => ({
             eq: () => ({
@@ -393,9 +406,49 @@ describe("pairOwnTransfers — zapis połówek i nauka mapy", () => {
     const { supabase, writes } = fakeSupabase([tu, m, b], accounts, { card_topup_account_id: "bonea" });
     const result = await pairOwnTransfers(supabase as unknown as Parameters<typeof pairOwnTransfers>[0], "fam");
     expect(result).toEqual({ paired: 1, cardTopUps: 1, errors: [] });
+    // Najpierw wypłata z konta zasilającego, potem wpływ spięty z nią tym samym transfer_id.
     expect(writes).toEqual([
+      { table: "transactions+", id: expect.any(String), row: expect.objectContaining({ account_id: "bonea", amount: -300 }) },
       { table: "transactions", id: "tu", row: expect.objectContaining({ transfer_account_id: "bonea", payee: "Transfer ← BONEA" }) },
     ]);
+    expect(writes[1]!.row.transfer_id).toBe(writes[0]!.row.transfer_id);
+  });
+});
+
+describe("wypłata od razu przy zasileniu kartą", () => {
+  const names = new Map([
+    ["mbank", "mBank eKonto"],
+    ["revolut", "Revult"],
+  ]);
+  const options = { accountNames: names, cardAccounts: new Map([["7118", "mbank"]]) };
+  const history = row({ id: "h", account_id: "mbank", amount: -10, date: "2026-12-01", payee: "ZABKA" });
+  const inflow = row({ id: "tu", account_id: "revolut", amount: 2200, date: "2026-12-21", payee: "Apple Pay Top-Up by *7118" });
+
+  it("dopisuje wypłatę z konta karty", () => {
+    const plan = planTransferAutoPairs([inflow, history], options);
+    expect(plan.halves[0]!.pendingDebit!.row).toMatchObject({ account_id: "mbank", amount: -2200, date: "2026-12-21" });
+  });
+
+  it("nie rusza salda ustawionego ręcznie po zasileniu ani historii sprzed wyciągu", () => {
+    const adjusted = row({ id: "adj", account_id: "mbank", amount: 5, date: "2026-12-21", payee: BALANCE_ADJUSTMENT_PAYEE });
+    expect(planTransferAutoPairs([inflow, history, adjusted], options).halves[0]!.pendingDebit).toBeUndefined();
+    const later = { ...history, date: "2026-12-22" };
+    expect(planTransferAutoPairs([inflow, later], options).halves[0]!.pendingDebit).toBeUndefined();
+  });
+
+  it("zastępuje dopisaną wypłatę prawdziwym obciążeniem z banku, bez dubla", () => {
+    const first = planTransferAutoPairs([inflow, history], options).halves[0]!;
+    const debit = first.pendingDebit!;
+    const placeholder = row({ ...debit.row, transfer_id: debit.transferId } as Partial<AutoPairTx> as AutoPairTx);
+    const paired = { ...inflow, ...first.row, transfer_id: debit.transferId } as AutoPairTx;
+    const real = row({ id: "real", account_id: "mbank", amount: -2200, date: "2026-12-23", payee: "REVOLUT**7118*" });
+    const waiting = planTransferAutoPairs([paired, placeholder, history], options);
+    expect([waiting.confirmed.length, waiting.halves.length]).toEqual([0, 0]);
+    const plan = planTransferAutoPairs([paired, placeholder, history, real], options);
+    expect(plan.confirmed).toHaveLength(1);
+    expect(plan.confirmed[0]!.removeId).toBe(debit.row.id);
+    expect(plan.confirmed[0]!.debit.row).toMatchObject({ transfer_id: debit.transferId, transfer_account_id: "revolut" });
+    expect(plan.pairs).toHaveLength(0);
   });
 });
 

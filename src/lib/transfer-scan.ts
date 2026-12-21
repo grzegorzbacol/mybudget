@@ -12,6 +12,16 @@ export const TRANSFER_DATE_SLACK_DAYS = 3;
  */
 export const TRANSFER_CARD_TOPUP_SLACK_DAYS = 6;
 
+/**
+ * Notatka wypłaty dopisanej przez aplikację przy zasileniu kartą, zanim bank
+ * pokazał obciążenie. Po imporcie prawdziwego obciążenia taki wiersz znika.
+ */
+export const AWAITING_DEBIT_MEMO = "Czeka na potwierdzenie z banku";
+
+export function isAwaitingDebit(tx: { memo?: string | null }): boolean {
+  return String(tx.memo ?? "").startsWith(AWAITING_DEBIT_MEMO);
+}
+
 /** Wpływ „…Top-Up by *dddd” / „Apple Pay Top-Up” — zasilenie konta kartą z innego banku. */
 const CARD_TOPUP_INFLOW_RE = /\btop[\s-]?up\b/i;
 
