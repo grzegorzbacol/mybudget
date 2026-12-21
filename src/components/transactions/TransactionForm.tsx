@@ -34,6 +34,7 @@ import { RECEIPTS_BUCKET, receiptObjectPath } from "@/lib/receipts";
 import { rasterizeImageFile } from "@/lib/rasterize-image";
 import { ReceiptPhoto } from "@/components/ReceiptPhoto";
 import { AiCategoryPanel } from "@/components/transactions/AiCategoryPanel";
+import { CategoryCombobox } from "@/components/transactions/CategoryCombobox";
 import { ImageFileButton } from "@/components/ImageFileButton";
 import { cn } from "@/lib/utils";
 
@@ -98,6 +99,10 @@ export function TransactionForm({ open, onOpenChange, prefill, editTransaction, 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        // Esc przy otwartej liście kategorii zamyka tylko listę, nie cały formularz.
+        onEscapeKeyDown={(event) => {
+          if ((event.target as HTMLElement | null)?.getAttribute("aria-expanded") === "true") event.preventDefault();
+        }}
         className={cn(
           // Telefon: arkusz od dołu na całą szerokość. Nagłówek i przycisk zapisu
           // stoją w miejscu, przewija się tylko środek formularza.
@@ -572,19 +577,13 @@ function TransactionFormFields({
       {type === "income" && selectedOnBudget && (
         <div>
           <Label>Zwrot do koperty (opcjonalnie)</Label>
-          <Select value={categoryId || "rta"} onValueChange={(value) => setCategoryId(value === "rta" ? "" : value)}>
-            <SelectTrigger>
-              <SelectValue placeholder="Do rozdzielenia" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="rta">Bez kategorii — Do rozdzielenia</SelectItem>
-              {expenseCategories.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.icon} {c.group_name} / {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <CategoryCombobox
+            categories={expenseCategories}
+            value={categoryId}
+            onChange={setCategoryId}
+            emptyLabel="Bez kategorii — Do rozdzielenia"
+            aria-label="Zwrot do koperty"
+          />
         </div>
       )}
       {type === "income" && (
@@ -613,18 +612,7 @@ function TransactionFormFields({
         <div className="space-y-2">
           <div>
             <Label>{trackingTransfer ? "Kategoria (wyjście z budżetu)" : "Kategoria"}</Label>
-            <Select value={categoryId} onValueChange={setCategoryId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Wybierz kategorię" />
-              </SelectTrigger>
-              <SelectContent>
-                {expenseCategories.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.icon} {c.group_name} / {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <CategoryCombobox categories={expenseCategories} value={categoryId} onChange={setCategoryId} />
           </div>
           {type === "expense" && (
             <AiCategoryPanel
@@ -650,26 +638,17 @@ function TransactionFormFields({
           </label>
           {envelopeSplit &&
             categoryLines.map((line, index) => (
-              <div key={index} className="grid grid-cols-2 gap-2">
-                <Select
+              <div key={index} className="grid grid-cols-2 items-start gap-2">
+                <CategoryCombobox
+                  categories={expenseCategories}
                   value={line.category_id}
-                  onValueChange={(value) => {
+                  placeholder="Koperta"
+                  onChange={(value) => {
                     const next = [...categoryLines];
                     next[index] = { ...next[index], category_id: value };
                     setCategoryLines(next);
                   }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Koperta" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {expenseCategories.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.icon} {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 <Input
                   type="number"
                   step="0.01"

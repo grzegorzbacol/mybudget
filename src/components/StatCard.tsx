@@ -30,7 +30,7 @@ export function StatCard({
   className,
   children,
   onClick,
-  active = false,
+  active,
   activeHint,
   href,
 }: {

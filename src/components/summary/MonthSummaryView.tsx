@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -18,6 +19,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/StatCard";
+import { BalanceBreakdownDialog } from "@/components/summary/BalanceBreakdownDialog";
 import { Explainer } from "@/components/Explainer";
 import { ChartCard, DonutChart, RealizationBar, formatPercent, percentOf, seriesColor } from "@/components/charts";
 import { formatCurrency, formatDateShort, formatTransactionCount, getMonthLabel } from "@/lib/format";
@@ -72,6 +74,7 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
   const spentCategories = summary.categories.filter((row) => row.amount > 0.004);
   const groupData = summary.groups.filter((row) => row.amount > 0.004).map((row) => ({ name: row.groupName, value: row.amount }));
   const incomeTotal = totals.income;
+  const [balanceOpen, setBalanceOpen] = useState(false);
 
   return (
     <div className="space-y-5">
@@ -112,6 +115,7 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
           valueClassName={cn(totals.net < -0.004 && "text-destructive")}
           tone={totals.net >= -0.004 ? "info" : "negative"}
           icon={Wallet}
+          onClick={() => setBalanceOpen(true)}
           hint={
             previousTotals.income > 0.004 || previousTotals.expense > 0.004 ? (
               <ChangeBadge change={change.net} goodWhenUp label={prevLabel} />
@@ -119,8 +123,9 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
               "Przychody minus wydatki."
             )
           }
-          help="Przychody minus wydatki w tym miesiącu. To różnica ruchów, nie saldo kont."
-        />
+        >
+          <p className="text-xs font-medium text-primary">Gotówka i konta →</p>
+        </StatCard>
         <StatCard
           label="Stopa oszczędności"
           value={totals.savingsRate != null ? formatPercent(totals.savingsRate) : "—"}
@@ -136,6 +141,7 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
           help="(Przychody − wydatki) ÷ przychody. Wpłaty do kopert oszczędnościowych liczą się jako wydatki, więc realna stopa może być wyższa."
         />
       </div>
+      <BalanceBreakdownDialog open={balanceOpen} onOpenChange={setBalanceOpen} monthNet={totals.net} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
