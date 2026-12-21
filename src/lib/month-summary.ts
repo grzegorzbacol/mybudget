@@ -1,4 +1,5 @@
 import { contributionToSpending, expandCategorySplits, isIncomeToReadyToAssign, isOnBudgetCashTx } from "@/lib/budget";
+import { isCashAccount } from "@/lib/cash-split";
 import { displayPayee } from "@/lib/display-payee";
 import { addMonths, daysInMonth, money, parseYearMonthFromDate } from "@/lib/money";
 import type { Account, BudgetCategory, LedgerTransaction } from "@/lib/types";
@@ -73,6 +74,10 @@ export interface SummaryHighlight {
 export interface MonthTotals {
   income: number;
   expense: number;
+  /** Wydatki z kont gotówkowych; razem z expenseBank dają expense. */
+  expenseCash: number;
+  /** Wydatki z pozostałych kont: karta, BLIK, przelew. */
+  expenseBank: number;
   net: number;
   /** (przychody − wydatki) / przychody w procentach; null bez przychodów. */
   savingsRate: number | null;
@@ -190,7 +195,7 @@ interface MonthBucket {
 }
 
 function emptyTotals(): MonthTotals {
-  return { income: 0, expense: 0, net: 0, savingsRate: null, incomeCount: 0, expenseCount: 0 };
+  return { income: 0, expense: 0, expenseCash: 0, expenseBank: 0, net: 0, savingsRate: null, incomeCount: 0, expenseCount: 0 };
 }
 
 function bucketMonth(
@@ -210,6 +215,8 @@ function bucketMonth(
     daily: new Map(),
     uncategorized: { count: 0, amount: 0 },
   };
+
+  const cashAccountIds = new Set(accounts.filter(isCashAccount).map((account) => account.id));
 
   for (const tx of ledger) {
     if (!isInMonth(tx.date, year, month)) continue;
@@ -240,6 +247,8 @@ function bucketMonth(
 
     bucket.totals.expense = money(bucket.totals.expense + spent);
     bucket.totals.expenseCount += 1;
+    const method = cashAccountIds.has(tx.account_id ?? "") ? "expenseCash" : "expenseBank";
+    bucket.totals[method] = money(bucket.totals[method] + spent);
 
     const category = tx.category_id ? categoryById.get(tx.category_id) : undefined;
     const key = category?.id ?? "__uncategorized__";

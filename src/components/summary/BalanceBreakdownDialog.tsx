@@ -16,6 +16,10 @@ interface BalanceBreakdownDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Przychody minus wydatki oglądanego miesiąca — liczba z kafelka. */
   monthNet: number;
+  /** Nazwa oglądanego miesiąca i jego wydatki z podziałem na sposób płatności. */
+  monthLabel: string;
+  spentBank: number;
+  spentCash: number;
 }
 
 function Section({ title, total, accounts }: { title: string; total?: number; accounts: Account[] }) {
@@ -40,7 +44,14 @@ function Section({ title, total, accounts }: { title: string; total?: number; ac
   );
 }
 
-export function BalanceBreakdownDialog({ open, onOpenChange, monthNet }: BalanceBreakdownDialogProps) {
+export function BalanceBreakdownDialog({
+  open,
+  onOpenChange,
+  monthNet,
+  monthLabel,
+  spentBank,
+  spentCash,
+}: BalanceBreakdownDialogProps) {
   const { data: familyData } = useFamily();
   const supabase = createClient();
   const { data: accounts, isError } = useQuery({
@@ -87,6 +98,23 @@ export function BalanceBreakdownDialog({ open, onOpenChange, monthNet }: Balance
                 </dd>
               </div>
             </dl>
+            <div>
+              <p className="border-b pb-1 text-sm font-semibold">Wydane: {monthLabel}</p>
+              <dl className="mt-1 space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Z kont (karta, BLIK, przelew)</dt>
+                  <dd className="shrink-0 tabular-nums">{formatCurrency(spentBank)}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Gotówką</dt>
+                  <dd className="shrink-0 tabular-nums">{formatCurrency(spentCash)}</dd>
+                </div>
+                <div className="flex justify-between gap-3 font-semibold">
+                  <dt>Razem wydatki</dt>
+                  <dd className="shrink-0 tabular-nums">{formatCurrency(spentBank + spentCash)}</dd>
+                </div>
+              </dl>
+            </div>
             <Button variant="outline" className="w-full" asChild>
               <Link href="/accounts">Przejdź do kont</Link>
             </Button>

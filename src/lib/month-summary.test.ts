@@ -67,6 +67,18 @@ describe("buildMonthSummary", () => {
     expect(summary.previousTotals).toMatchObject({ income: 7000, expense: 3600, net: 3400 });
   });
 
+  it("splits expenses into cash and bank accounts", () => {
+    const split = buildMonthSummary({
+      year: 2026,
+      month: 3,
+      categories,
+      accounts: [...accounts, { ...accounts[0], id: "cash", name: "Gotówka", type: "cash" }],
+      transactions: [...transactions, tx({ amount: -75.5, account_id: "cash", category_id: "food" })],
+      today: "2026-03-20",
+    });
+    expect(split.totals).toMatchObject({ expense: 4195.5, expenseBank: 4120, expenseCash: 75.5 });
+  });
+
   it("compares with the previous month", () => {
     expect(summary.change.income).toEqual({ amount: 1500, percent: 21.43 });
     expect(summary.change.expense).toEqual({ amount: 520, percent: 14.44 });

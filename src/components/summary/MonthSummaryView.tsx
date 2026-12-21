@@ -108,7 +108,11 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
             )
           }
           help="Faktyczne wydatki z kont w budżecie, razem z wpłatami do kopert oszczędnościowych. Zakupy kartą liczą się w dniu zakupu, spłata karty to transfer. Kliknij kartę, żeby zobaczyć transakcje, które składają się na tę kwotę."
-        />
+        >
+          <p className="tnum text-xs text-muted-foreground">
+            Z kont {formatCurrency(totals.expenseBank)} · gotówką {formatCurrency(totals.expenseCash)}
+          </p>
+        </StatCard>
         <StatCard
           label="Saldo miesiąca"
           value={formatCurrency(totals.net)}
@@ -141,7 +145,12 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
           help="(Przychody − wydatki) ÷ przychody. Wpłaty do kopert oszczędnościowych liczą się jako wydatki, więc realna stopa może być wyższa."
         />
       </div>
-      <BalanceBreakdownDialog open={balanceOpen} onOpenChange={setBalanceOpen} monthNet={totals.net} />
+      <BalanceBreakdownDialog open={balanceOpen} onOpenChange={setBalanceOpen}
+        monthNet={totals.net}
+        monthLabel={getMonthLabel(summary.year, summary.month)}
+        spentBank={totals.expenseBank}
+        spentCash={totals.expenseCash}
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
