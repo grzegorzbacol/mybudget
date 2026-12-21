@@ -67,6 +67,18 @@ describe("buildMonthSummary", () => {
     expect(summary.previousTotals).toMatchObject({ income: 7000, expense: 3600, net: 3400 });
   });
 
+  it("splits income into cash and bank accounts", () => {
+    const split = buildMonthSummary({
+      year: 2026,
+      month: 3,
+      categories,
+      accounts: [...accounts, { ...accounts[0], id: "cash", name: "Gotówka", type: "cash" }],
+      transactions: [...transactions, tx({ amount: 200, account_id: "cash", category_id: "pay" })],
+      today: "2026-03-20",
+    });
+    expect(split.totals).toMatchObject({ income: 8700, incomeBank: 8500, incomeCash: 200 });
+  });
+
   it("splits expenses into cash and bank accounts", () => {
     const split = buildMonthSummary({
       year: 2026,

@@ -73,6 +73,9 @@ export interface SummaryHighlight {
 
 export interface MonthTotals {
   income: number;
+  /** Przychody na konta gotówkowe; razem z incomeBank dają income. */
+  incomeCash: number;
+  incomeBank: number;
   expense: number;
   /** Wydatki z kont gotówkowych; razem z expenseBank dają expense. */
   expenseCash: number;
@@ -195,7 +198,7 @@ interface MonthBucket {
 }
 
 function emptyTotals(): MonthTotals {
-  return { income: 0, expense: 0, expenseCash: 0, expenseBank: 0, net: 0, savingsRate: null, incomeCount: 0, expenseCount: 0 };
+  return { income: 0, incomeCash: 0, incomeBank: 0, expense: 0, expenseCash: 0, expenseBank: 0, net: 0, savingsRate: null, incomeCount: 0, expenseCount: 0 };
 }
 
 function bucketMonth(
@@ -225,6 +228,8 @@ function bucketMonth(
       const amount = money(Number(tx.amount));
       bucket.totals.income = money(bucket.totals.income + amount);
       bucket.totals.incomeCount += 1;
+      const target = cashAccountIds.has(tx.account_id ?? "") ? "incomeCash" : "incomeBank";
+      bucket.totals[target] = money(bucket.totals[target] + amount);
       const category = tx.category_id ? categoryById.get(tx.category_id) : undefined;
       const key = category?.id ?? "__other__";
       const row = bucket.incomeSources.get(key) ?? {

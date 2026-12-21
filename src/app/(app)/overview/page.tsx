@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/StatCard";
-import { ExpenseSplit } from "@/components/summary/ExpenseSplit";
+import { MoneySplit } from "@/components/summary/MoneySplit";
 import { Explainer } from "@/components/Explainer";
 import { MiniCalendar, type CalendarDayMark } from "@/components/MiniCalendar";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
@@ -134,7 +134,9 @@ export default function OverviewPage() {
               tone="positive"
               icon={ArrowUpRight}
               help="Wpływy na konta w budżecie, które zasilają „Do rozdzielenia”: wynagrodzenie, inne przychody. Transfery między własnymi kontami i zwroty do kopert nie są przychodem."
-            />
+            >
+              <MoneySplit bankLabel="Na konto w banku" bank={report.totals.incomeBank} cash={report.totals.incomeCash} />
+            </StatCard>
             <StatCard
               label="Wydatki roczne łącznie"
               value={formatCurrency(report.totals.expense)}
@@ -147,7 +149,7 @@ export default function OverviewPage() {
               icon={ArrowDownRight}
               help="Suma wydatków z kont w budżecie, łącznie z kopertami oszczędnościowymi. Zakupy kartą kredytową liczą się w dniu zakupu, a spłata karty już nie."
             >
-              <ExpenseSplit bank={report.totals.expenseBank} cash={report.totals.expenseCash} />
+              <MoneySplit bankLabel="Z konta w banku" bank={report.totals.expenseBank} cash={report.totals.expenseCash} />
             </StatCard>
             <StatCard
               label="Saldo roczne"
@@ -157,7 +159,14 @@ export default function OverviewPage() {
               icon={Wallet}
               valueClassName={report.totals.net < 0 ? "text-destructive" : undefined}
               help="Dodatnie saldo oznacza, że w tym roku zostało więcej, niż wydano. To nie jest saldo kont, tylko różnica ruchów w roku."
-            />
+            >
+              <MoneySplit
+                bankLabel="Bank"
+                cashLabel="Gotówka"
+                bank={report.totals.incomeBank - report.totals.expenseBank}
+                cash={report.totals.incomeCash - report.totals.expenseCash}
+              />
+            </StatCard>
             <StatCard
               label="Stopa oszczędności"
               value={formatPercent(report.totals.savingsRate)}

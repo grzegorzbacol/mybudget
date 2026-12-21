@@ -43,7 +43,7 @@ describe("buildYearlyReport", () => {
     expect(report.months[1]).toMatchObject({ month: 2, income: 0, expense: 300, net: -300 });
     expect(report.totals.income).toBe(7000);
     expect(report.totals.expense).toBe(4000);
-    expect(report.totals).toMatchObject({ expenseBank: 4000, expenseCash: 0 });
+    expect(report.totals).toMatchObject({ expenseBank: 4000, expenseCash: 0, incomeBank: 7000, incomeCash: 0 });
     expect(report.totals.net).toBe(3000);
     expect(report.totals.activeMonths).toBe(2);
     expect(report.totals.avgMonthlyExpense).toBe(2000);

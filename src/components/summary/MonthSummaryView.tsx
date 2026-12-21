@@ -19,7 +19,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/StatCard";
-import { ExpenseSplit } from "@/components/summary/ExpenseSplit";
+import { MoneySplit } from "@/components/summary/MoneySplit";
 import { BalanceBreakdownDialog } from "@/components/summary/BalanceBreakdownDialog";
 import { Explainer } from "@/components/Explainer";
 import { ChartCard, DonutChart, RealizationBar, formatPercent, percentOf, seriesColor } from "@/components/charts";
@@ -94,7 +94,9 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
             )
           }
           help="Wpływy na konta w budżecie: wynagrodzenie i inne przychody. Transfery między własnymi kontami i zwroty do kopert nie liczą się jako przychód. Kliknij kartę, żeby zobaczyć transakcje, które składają się na tę kwotę."
-        />
+        >
+          <MoneySplit bankLabel="Na konto w banku" bank={totals.incomeBank} cash={totals.incomeCash} />
+        </StatCard>
         <StatCard
           label="Wydatki"
           value={formatCurrency(totals.expense)}
@@ -110,7 +112,7 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
           }
           help="Faktyczne wydatki z kont w budżecie, razem z wpłatami do kopert oszczędnościowych. Zakupy kartą liczą się w dniu zakupu, spłata karty to transfer. Kliknij kartę, żeby zobaczyć transakcje, które składają się na tę kwotę."
         >
-          <ExpenseSplit bank={totals.expenseBank} cash={totals.expenseCash} />
+          <MoneySplit bankLabel="Z konta w banku" bank={totals.expenseBank} cash={totals.expenseCash} />
         </StatCard>
         <StatCard
           label="Saldo miesiąca"
@@ -127,6 +129,12 @@ export function MonthSummaryView({ summary }: MonthSummaryViewProps) {
             )
           }
         >
+          <MoneySplit
+            bankLabel="Bank"
+            cashLabel="Gotówka"
+            bank={totals.incomeBank - totals.expenseBank}
+            cash={totals.incomeCash - totals.expenseCash}
+          />
           <p className="text-xs font-medium text-primary">Gotówka i konta →</p>
         </StatCard>
         <StatCard

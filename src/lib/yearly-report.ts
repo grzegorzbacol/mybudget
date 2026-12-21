@@ -38,6 +38,9 @@ export interface YearlyReport {
   months: YearlyMonthRow[];
   totals: {
     income: number;
+    /** Przychody na konta gotówkowe; razem z incomeBank dają income. */
+    incomeCash: number;
+    incomeBank: number;
     expense: number;
     /** Wydatki z kont gotówkowych; razem z expenseBank dają expense. */
     expenseCash: number;
@@ -117,6 +120,7 @@ export function buildYearlyReport(input: YearlyReportInput): YearlyReport {
 
   const cashAccountIds = new Set(accounts.filter(isCashAccount).map((account) => account.id));
   let expenseCash = 0;
+  let incomeCash = 0;
 
   for (const tx of ledger) {
     const ym = parseYearMonthFromDate(tx.date);
@@ -127,6 +131,7 @@ export function buildYearlyReport(input: YearlyReportInput): YearlyReport {
     if (isIncomeToReadyToAssign(tx, accounts, categories)) {
       const amount = money(Number(tx.amount));
       row.income = money(row.income + amount);
+      if (cashAccountIds.has(tx.account_id ?? "")) incomeCash = money(incomeCash + amount);
       row.count += 1;
       const category = tx.category_id ? categoryById.get(tx.category_id) : undefined;
       const key = category?.id ?? "__other__";
@@ -193,6 +198,8 @@ export function buildYearlyReport(input: YearlyReportInput): YearlyReport {
     months,
     totals: {
       income,
+      incomeCash,
+      incomeBank: money(income - incomeCash),
       expense,
       expenseCash,
       expenseBank: money(expense - expenseCash),
